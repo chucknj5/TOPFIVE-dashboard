@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cainiao Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#1a1a1a; --panel:#242424; --panel2:#2e2e2e; --border:#3d3d3d;
+    --text:#e8e8e8; --muted:#9a9a9a; --accent:#32cd32; --accent2:#6b7280;
+    --good:#32cd32; --bad:#ff5757; --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); padding:24px;
+  }
+  h1{font-size:20px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:13px; margin-bottom:20px;}
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px;
+  }
+  .field{display:flex; flex-direction:column; gap:4px;}
+  .field label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  select, input[type=date], input[type=password], input[type=text]{
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:7px 10px; font-size:13px; min-width:140px;
+  }
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  button.secondary{background:var(--panel2); border:1px solid var(--border); color:var(--text);}
+  button:disabled{opacity:.5; cursor:default;}
+  #status{font-size:12px; color:var(--muted); margin-left:auto;}
+  #status.error{color:var(--bad);}
+  #status.ok{color:var(--good);}
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:20px;}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px;}
+  .card .label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  .card .value{font-size:24px; font-weight:700; margin-top:4px;}
+  .card .delta{font-size:12px; margin-top:2px;}
+  .delta.good{color:var(--good);} .delta.bad{color:var(--bad);}
+  .charts{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+  .chart-col{display:flex; flex-direction:column; gap:16px;}
+  @media (max-width:900px){.charts{grid-template-columns:1fr;}}
+  .chart-box{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:16px;}
+  .chart-box h3{margin:0 0 12px; font-size:14px;}
+  canvas{max-height:280px;}
+  #configPanel{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px; display:none;
+  }
+  #configPanel.open{display:block;}
+  #errorBanner{
+    display:none; background:#2a1418; border:1px solid var(--bad); color:#ffb3b3;
+    border-radius:var(--radius); padding:14px; margin-bottom:16px; font-size:13px; line-height:1.5;
+  }
+  #errorBanner.show{display:block;}
+</style>
+</head>
+<body>
+
+<h1>Cainiao Dashboard</h1>
+<div class="sub">Daily Headcount — Scheduled vs Actual, Tardy vs Extra Sent Home, New Hires, Invoice Volume</div>
+
+<div id="errorBanner"></div>
+
+<div class="toolbar">
+  <div class="field">
+    <label>Week #</label>
+    <select id="j_weekFilter"><option value="">All weeks</option></select>
+  </div>
+  <div class="field">
+    <label>Site</label>
+    <select id="j_siteFilter"><option value="">All sites</option></select>
+  </div>
+  <div class="field">
+    <label>Department</label>
+    <select id="j_deptFilter"><option value="">All departments</option></select>
+  </div>
+  <button id="syncBtn">⟳ Sync</button>
+  <button id="configBtn" class="secondary">⚙ Settings</button>
+  <span id="j_status">Not synced yet</span>
+</div>
+
+<div id="configPanel">
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    <div class="field">
+      <label>SmartSuite API Token</label>
+      <input type="password" id="apiToken" placeholder="Token ...">
+    </div>
+    <div class="field">
+      <label>Account ID</label>
+      <input type="text" id="accountId" placeholder="sz7b6s9h">
+    </div>
+    <div class="field">
+      <label>Table ID (Cainiao Daily Headcount)</label>
+      <input type="text" id="tableId4" placeholder="68a799e08ebac27b4cac2875">
+    </div>
+    <div class="field">
+      <label>Sites Table ID (Cainiao, optional)</label>
+      <input type="text" id="sitesTableId4" placeholder="6915fd11d70c4ec411791bda">
+    </div>
+    <div class="field">
+      <label>Table ID (Invoice NEW)</label>
+      <input type="text" id="tableId5" placeholder="697a0d8d373740929bd53200">
+    </div>
+    <div class="field">
+      <label>Clients Table ID (Invoice NEW, optional)</label>
+      <input type="text" id="clientsTableId5" placeholder="697a0d1ad3d812db44ebaa53">
+    </div>
+    <button id="saveConfigBtn">Save</button>
+  </div>
+  <div class="sub" style="margin-top:8px;">Stored locally in this file's browser storage only. Never sent anywhere except SmartSuite's API.</div>
+</div>
+
+<div class="cards" id="j_cards"></div>
+
+<div class="charts">
+  <div class="chart-col">
+    <div class="chart-box"><h3>Scheduled vs Actual</h3><canvas id="chartSchedActual"></canvas></div>
+    <div class="chart-box"><h3>Tardy vs Extra Sent Home</h3><canvas id="chartTardyExtra"></canvas></div>
+  </div>
+  <div class="chart-col">
+    <div class="chart-box"><h3>New Hire Request vs New Hire Arrived</h3><canvas id="chartNewHire"></canvas></div>
+  </div>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Scheduled vs Actual — by Week</h3>
+  <canvas id="chartSchedActualWeekly"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>New Hires, Terminations, Quits &amp; Failed Tryout — by Week</h3>
+  <canvas id="chartTermQuitWeekly4"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Weekly Invoice Volume — Cainiao</h3>
+  <div class="sub" id="j_invoiceSub" style="margin-bottom:12px;"></div>
+  <div class="cards" id="j_invoiceCards" style="margin-bottom:12px;"></div>
+  <canvas id="chartInvoiceVolumeCainiao"></canvas>
+</div>
+
+<script>
+const FIELDS4 = {
+  dept: 's0d8dcddd1', date: 's631e47276',
+  scheduled: 's0456b25f3', actual: 'sf16a6dfb7',
+  tardy: 'se76f2f5dc',
+  newHireReq: 'sf543c8e65', newHireArrived: 's9e92a4010',
+  extraSentHome: 's8d936eaf9', failedTryout: 's9e17ab86e',
+  location: 's6dd24e8d6', site: 's6b80f1e31',
+  terminationTotal: 's4fcfcec17', quitTotal: 'sj0f1h84'
+};
+const DEPT_LABELS4 = { 'obeic': 'TIKTOK', 'JhgQH': 'RECEIVING INBOUND', 'eDc4H': 'Shipping' };
+const LOCATION_LABELS4 = {
+  'f0Ojf': 'Houston', 'b98Gh': 'LA-West 1', 'Zum9b': 'La West 2', 'vttrS': 'La West 3',
+  'jCQ2Z': 'LA West 4', 'Zx55n': 'LA West 5', 'Zd4TS': 'LA West 6',
+  'UvOxn': 'NJ 1', 'j3Nkq': 'NJ 2', 'PRF9r': 'SAB', '1mB2e': 'DFW', 'wk6hs': 'ORD', 'hI88j': 'AUS'
+};
+
+const FIELDS5 = {
+  client: 's1706773df', weDate: 'sace312a4c',
+  totalHrs: 's36d4b4624', totalAmt: 's529b96a0f'
+};
+
+const DEFAULT_CFG = {
+  token: '1b1e64df43e8f01eb429de372a04fe738b13c1ef',
+  accountId: 'sz7b6s9h',
+  tableId4: '68a799e08ebac27b4cac2875',
+  sitesTableId4: '6915fd11d70c4ec411791bda',
+  tableId5: '697a0d8d373740929bd53200',
+  clientsTableId5: '697a0d1ad3d812db44ebaa53'
+};
+let cfg = Object.assign({}, DEFAULT_CFG);
+{
+  const savedCfg = JSON.parse(localStorage.getItem('cainiao_cfg') || '{}');
+  Object.keys(savedCfg).forEach(k => {
+    if(savedCfg[k]) cfg[k] = savedCfg[k];
+  });
+}
+localStorage.setItem('cainiao_cfg', JSON.stringify(cfg));
+
+let siteNames4 = JSON.parse(localStorage.getItem('cainiao_site_names') || '{}');
+let rawRecords4 = JSON.parse(localStorage.getItem('cainiao_records') || 'null');
+let lastSync4 = localStorage.getItem('cainiao_last_sync');
+let clientNames5 = JSON.parse(localStorage.getItem('invoice_client_names') || '{}');
+let rawRecords5 = JSON.parse(localStorage.getItem('invoice_records') || 'null');
+let lastSync5 = localStorage.getItem('invoice_last_sync');
+
+const $ = id => document.getElementById(id);
+
+function fillConfigForm(){
+  $('apiToken').value = cfg.token || '';
+  $('accountId').value = cfg.accountId || '';
+  $('tableId4').value = cfg.tableId4 || '';
+  $('sitesTableId4').value = cfg.sitesTableId4 || '';
+  $('tableId5').value = cfg.tableId5 || '';
+  $('clientsTableId5').value = cfg.clientsTableId5 || '';
+}
+fillConfigForm();
+
+$('configBtn').onclick = () => $('configPanel').classList.toggle('open');
+$('saveConfigBtn').onclick = () => {
+  const entered = {
+    token: $('apiToken').value.trim(),
+    accountId: $('accountId').value.trim(),
+    tableId4: $('tableId4').value.trim(),
+    sitesTableId4: $('sitesTableId4').value.trim(),
+    tableId5: $('tableId5').value.trim(),
+    clientsTableId5: $('clientsTableId5').value.trim()
+  };
+  cfg = Object.assign({}, DEFAULT_CFG);
+  Object.keys(entered).forEach(k => { if(entered[k]) cfg[k] = entered[k]; });
+  localStorage.setItem('cainiao_cfg', JSON.stringify(cfg));
+  fillConfigForm();
+  $('configPanel').classList.remove('open');
+  setStatus4('Settings saved. Click Sync to pull data.', '');
+};
+
+function setStatus4(msg, kind){
+  const el = $('j_status');
+  el.textContent = msg;
+  el.className = kind || '';
+}
+function showError(html){
+  const el = $('errorBanner');
+  el.innerHTML = html;
+  el.classList.add('show');
+}
+function clearError(){ $('errorBanner').classList.remove('show'); }
+
+async function smartsuiteFetch(tableId, body){
+  let offset = 0, limit = 1000, all = [];
+  while(true){
+    const res = await fetch('/.netlify/functions/smartsuite-proxy', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({
+        tableId,
+        token: cfg.token,
+        accountId: cfg.accountId,
+        body: body || {sort:[], filter:{}, hydrated:true},
+        offset, limit
+      })
+    });
+    if(!res.ok){
+      const text = await res.text().catch(()=> '');
+      throw new Error(`HTTP ${res.status} ${res.statusText} — ${text.slice(0,200)}`);
+    }
+    const data = await res.json();
+    all = all.concat(data.items || []);
+    if(!data.items || data.items.length < limit) break;
+    offset += limit;
+  }
+  return all;
+}
+
+function getVal(rec, slug){
+  const v = rec[slug];
+  if(v === undefined || v === null) return null;
+  return v;
+}
+function num(rec, slug){
+  const v = getVal(rec, slug);
+  if(v === null) return null;
+  const n = parseFloat(v);
+  return isNaN(n) ? null : n;
+}
+function sum(arr, key){ return arr.reduce((a,r)=> a + (r[key]||0), 0); }
+
+function getISOWeekYear(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((date - firstThursday) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+  return { week, year: date.getUTCFullYear() };
+}
+
+function fillSelect(id, values, allLabel, sortFn){
+  const sel = $(id);
+  const current = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`;
+  const arr = [...values];
+  arr.sort(sortFn || undefined);
+  arr.forEach(v => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    sel.appendChild(o);
+  });
+  sel.value = current;
+}
+
+let charts = {};
+function makeChart(id, labels, datasets){
+  if(charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), {
+    type:'bar',
+    data:{ labels, datasets },
+    options:{
+      responsive:true,
+      plugins:{ legend:{ labels:{ color:'#e6edf3' } } },
+      scales:{
+        x:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } },
+        y:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } }
+      }
+    }
+  });
+}
+
+// ===== Cainiao (Daily Headcount) =====
+
+async function syncSiteNames4(){
+  if(!cfg.sitesTableId4){
+    console.warn('Cainiao: sitesTableId4 is empty — site names will show as raw linked-record IDs.');
+    showError('<strong>Cainiao site names not loading:</strong> the "Sites Table ID (Cainiao, optional)" field in Settings is empty. Add 6915fd11d70c4ec411791bda, save, and re-sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.sitesTableId4, {sort:[], filter:{}});
+    if(!items.length){
+      showError(`<strong>Cainiao site names:</strong> the Sites table (${cfg.sitesTableId4}) returned 0 records. Either the token doesn't have access to it, or this is the wrong table ID.`);
+    }
+    const map = {};
+    items.forEach(r => { map[r.id] = r.title; });
+    siteNames4 = map;
+    localStorage.setItem('cainiao_site_names', JSON.stringify(map));
+  }catch(e){
+    console.error('Cainiao site name sync failed:', e);
+    showError(`<strong>Cainiao site name sync failed:</strong> ${e.message}`);
+  }
+}
+
+async function doSync4(){
+  clearError();
+  if(!cfg.token || !cfg.accountId || !cfg.tableId4){
+    $('configPanel').classList.add('open');
+    setStatus4('Enter your API token, Account ID, and Table ID first.', 'error');
+    return;
+  }
+  setStatus4('Syncing…', '');
+  try{
+    const items = await smartsuiteFetch(cfg.tableId4, {sort:[{field:FIELDS4.date, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords4 = items;
+    let cachedToDisk = true;
+    try{
+      localStorage.setItem('cainiao_records', JSON.stringify(items));
+    }catch(quotaErr){
+      cachedToDisk = false;
+      try{ localStorage.removeItem('cainiao_records'); }catch(_){}
+      console.warn('Cainiao dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync4 = new Date().toISOString();
+    localStorage.setItem('cainiao_last_sync', lastSync4);
+    await syncSiteNames4();
+    const cacheNote = cachedToDisk ? '' : ' (dataset too large to cache — re-sync if you reload the page)';
+    setStatus4(`Synced ${items.length} records, ${Object.keys(siteNames4).length} site names — ${new Date(lastSync4).toLocaleString()}${cacheNote}`, 'ok');
+    buildFilterOptions4();
+    render4();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>Cainiao sync failed:</strong> ${e.message}${hint}`);
+    setStatus4('Sync failed', 'error');
+  }
+}
+
+async function syncAll(){
+  $('syncBtn').disabled = true;
+  try{
+    await doSync4();
+    await doSync5();
+  }finally{
+    $('syncBtn').disabled = false;
+  }
+}
+$('syncBtn').onclick = syncAll;
+
+function siteLabel4(rec){
+  const v = getVal(rec, FIELDS4.site);
+  if(!v) return null;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map(item => {
+    if(item && typeof item === 'object'){
+      return item.title || siteNames4[item.id] || siteNames4[item.value] || item.id || item.value || '';
+    }
+    return siteNames4[item] || item;
+  }).filter(Boolean).join(', ');
+}
+function deptLabel4(rec){
+  const v = getVal(rec, FIELDS4.dept);
+  if(v === null) return null;
+  if(typeof v === 'object' && v.value !== undefined) return v.label || DEPT_LABELS4[v.value] || v.value;
+  return DEPT_LABELS4[v] || v;
+}
+function getDate4(rec){
+  const d = getVal(rec, FIELDS4.date);
+  if(!d) return null;
+  if(typeof d === 'string') return d.slice(0,10);
+  if(d.date) return d.date.slice(0,10);
+  return null;
+}
+
+function parseRecords4(){
+  if(!rawRecords4) return [];
+  return rawRecords4.map(r => {
+    const dateStr = getDate4(r);
+    const wy = dateStr ? getISOWeekYear(new Date(dateStr+'T00:00:00')) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      year: wy ? wy.year : null,
+      week: wy ? wy.week : null,
+      dept: deptLabel4(r),
+      site: siteLabel4(r),
+      scheduled: num(r, FIELDS4.scheduled),
+      actual: num(r, FIELDS4.actual),
+      tardy: num(r, FIELDS4.tardy),
+      newHireReq: num(r, FIELDS4.newHireReq),
+      newHireArrived: num(r, FIELDS4.newHireArrived),
+      extraSentHome: num(r, FIELDS4.extraSentHome),
+      failedTryout: num(r, FIELDS4.failedTryout),
+      terminationTotal: num(r, FIELDS4.terminationTotal),
+      quitTotal: num(r, FIELDS4.quitTotal)
+    };
+  }).filter(r => r.date);
+}
+
+let filtersInitialized4 = false;
+
+function buildFilterOptions4(){
+  const records = parseRecords4();
+  const sites = new Set(), depts = new Set(), weeks = new Set();
+  records.forEach(r => {
+    if(r.site) r.site.split(', ').forEach(s => sites.add(s));
+    if(r.dept) depts.add(r.dept);
+    if(r.week !== null && r.week !== undefined) weeks.add(r.week);
+  });
+  fillSelect('j_siteFilter', sites, 'All sites');
+  fillSelect('j_deptFilter', depts, 'All departments');
+  fillSelect('j_weekFilter', weeks, 'All weeks', (a,b)=>a-b);
+
+  if(!filtersInitialized4){
+    applyDefaultWeekFilter4(records);
+    filtersInitialized4 = true;
+  }
+}
+
+function applyDefaultWeekFilter4(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return;
+  const maxYear = Math.max(...years);
+  const { week: curWeek, year: curYear } = getISOWeekYear(new Date());
+
+  let targetYear, targetWeek;
+  const weeksThisYear = records.filter(r => r.year === curYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+  if(years.includes(curYear) && weeksThisYear.includes(curWeek)){
+    targetYear = curYear;
+    targetWeek = curWeek;
+  } else {
+    targetYear = maxYear;
+    const weeksInTargetYear = records.filter(r => r.year === targetYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+    targetWeek = weeksInTargetYear.length ? Math.max(...weeksInTargetYear) : null;
+  }
+  if(targetWeek === null) return;
+
+  $('j_weekFilter').value = String(targetWeek);
+}
+
+function filteredRecords4(){
+  const week = $('j_weekFilter').value, site = $('j_siteFilter').value, dept = $('j_deptFilter').value;
+  return parseRecords4().filter(r => {
+    if(week && String(r.week) !== week) return false;
+    if(site && !(r.site||'').includes(site)) return false;
+    if(dept && r.dept !== dept) return false;
+    return true;
+  });
+}
+
+function aggregate4(records){
+  const groups = {};
+  records.forEach(r => {
+    if(!groups[r.date]) groups[r.date] = [];
+    groups[r.date].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      scheduled: sum(recs,'scheduled'), actual: sum(recs,'actual'),
+      tardy: sum(recs,'tardy'), extraSentHome: sum(recs,'extraSentHome'),
+      newHireReq: sum(recs,'newHireReq'), newHireArrived: sum(recs,'newHireArrived')
+    };
+  });
+}
+
+function renderCards4(rows){
+  const t = rows.reduce((a,r)=>({
+    scheduled: a.scheduled + r.scheduled, actual: a.actual + r.actual,
+    tardy: a.tardy + r.tardy, extraSentHome: a.extraSentHome + r.extraSentHome,
+    newHireReq: a.newHireReq + r.newHireReq, newHireArrived: a.newHireArrived + r.newHireArrived
+  }), {scheduled:0,actual:0,tardy:0,extraSentHome:0,newHireReq:0,newHireArrived:0});
+
+  const pctDelta = (act, plan) => plan ? (((act-plan)/plan)*100).toFixed(1) : '—';
+  const card = (label, planVal, actVal) => {
+    const d = pctDelta(actVal, planVal);
+    const cls = (d==='—') ? '' : (parseFloat(d) >= 0 ? 'good' : 'bad');
+    return `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${actVal.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+      <div class="delta ${cls}">vs ${planVal.toLocaleString(undefined,{maximumFractionDigits:1})} (${d==='—'?'—':d+'%'})</div>
+    </div>`;
+  };
+  const simpleCard = (label, val) => `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${val.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+    </div>`;
+  $('j_cards').innerHTML = [
+    card('Actual vs Scheduled', t.scheduled, t.actual),
+    card('New Hires Arrived vs Requested', t.newHireReq, t.newHireArrived),
+    simpleCard('Total Tardy', t.tardy),
+    simpleCard('Total Extra Sent Home', t.extraSentHome)
+  ].join('');
+}
+
+function aggregateByWeek4(records){
+  const groups = {};
+  records.forEach(r => {
+    if(r.week === null || r.week === undefined) return;
+    const key = `${r.year||''}-W${String(r.week).padStart(2,'0')}`;
+    if(!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      scheduled: sum(recs,'scheduled'), actual: sum(recs,'actual'),
+      newHireArrived: sum(recs,'newHireArrived'),
+      terminationTotal: sum(recs,'terminationTotal'), quitTotal: sum(recs,'quitTotal'),
+      failedTryout: sum(recs,'failedTryout')
+    };
+  });
+}
+
+function renderWeeklySchedActual4(){
+  const canvasEl = $('chartSchedActualWeekly');
+  if(!canvasEl) return;
+  // Ignores the week filter (so it shows a trend across all weeks) but
+  // still respects the site/department filters, consistent with the rest of the tab.
+  const site = $('j_siteFilter').value, dept = $('j_deptFilter').value;
+  const records = parseRecords4().filter(r => {
+    if(site && !(r.site||'').includes(site)) return false;
+    if(dept && r.dept !== dept) return false;
+    return true;
+  });
+  if(!records.length){
+    if(charts['chartSchedActualWeekly']){ charts['chartSchedActualWeekly'].destroy(); delete charts['chartSchedActualWeekly']; }
+    return;
+  }
+  const rows = aggregateByWeek4(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartSchedActualWeekly', labels, [
+    {label:'Scheduled', data: rows.map(r=>r.scheduled), backgroundColor:'#6b7280'},
+    {label:'Actual', data: rows.map(r=>r.actual), backgroundColor:'#32cd32'}
+  ]);
+}
+
+function renderWeeklyTermQuit4(){
+  const canvasEl = $('chartTermQuitWeekly4');
+  if(!canvasEl) return;
+  const site = $('j_siteFilter').value, dept = $('j_deptFilter').value;
+  const records = parseRecords4().filter(r => {
+    if(site && !(r.site||'').includes(site)) return false;
+    if(dept && r.dept !== dept) return false;
+    return true;
+  });
+  if(!records.length){
+    if(charts['chartTermQuitWeekly4']){ charts['chartTermQuitWeekly4'].destroy(); delete charts['chartTermQuitWeekly4']; }
+    return;
+  }
+  const rows = aggregateByWeek4(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartTermQuitWeekly4', labels, [
+    {label:'New Hires', data: rows.map(r=>r.newHireArrived), backgroundColor:'#32cd32'},
+    {label:'Termination Total', data: rows.map(r=>r.terminationTotal), backgroundColor:'#ff5757'},
+    {label:'Quit Total', data: rows.map(r=>r.quitTotal), backgroundColor:'#ff9800'},
+    {label:'Failed Tryout', data: rows.map(r=>r.failedTryout), backgroundColor:'#883CD0'}
+  ]);
+}
+
+function render4(){
+  const records = filteredRecords4();
+  renderWeeklySchedActual4();
+  renderWeeklyTermQuit4();
+  if(!records.length){
+    $('j_cards').innerHTML = '';
+    ['chartSchedActual','chartTardyExtra','chartNewHire'].forEach(id=>{
+      if(charts[id]){ charts[id].destroy(); delete charts[id]; }
+    });
+    return;
+  }
+  const rows = aggregate4(records);
+  const labels = rows.map(r => r.key);
+
+  renderCards4(rows);
+
+  makeChart('chartSchedActual', labels, [
+    {label:'Scheduled', data: rows.map(r=>r.scheduled), backgroundColor:'#6b7280'},
+    {label:'Actual', data: rows.map(r=>r.actual), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartTardyExtra', labels, [
+    {label:'Tardy', data: rows.map(r=>r.tardy), backgroundColor:'#ff9800'},
+    {label:'Extra Sent Home', data: rows.map(r=>r.extraSentHome), backgroundColor:'#ff5757'}
+  ]);
+  makeChart('chartNewHire', labels, [
+    {label:'New Hire Request', data: rows.map(r=>r.newHireReq), backgroundColor:'#6b7280'},
+    {label:'New Hire Arrived', data: rows.map(r=>r.newHireArrived), backgroundColor:'#32cd32'}
+  ]);
+}
+
+['j_weekFilter','j_siteFilter','j_deptFilter'].forEach(id => $(id).addEventListener('change', render4));
+
+// ===== Invoice NEW table (Weekly Invoice Volume: Cainiao) =====
+
+async function syncClientNames5(){
+  if(!cfg.clientsTableId5){
+    console.warn('Invoice: clientsTableId5 is empty — client names will show as raw linked-record IDs.');
+    showError('<strong>Invoice client names not loading:</strong> the "Clients Table ID (Invoice NEW, optional)" field in Settings is empty. Add 697a0d1ad3d812db44ebaa53, save, and re-sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.clientsTableId5, {sort:[], filter:{}});
+    if(!items.length){
+      showError(`<strong>Invoice client names:</strong> the Clients table (${cfg.clientsTableId5}) returned 0 records. Either the token doesn't have access to it, or this is the wrong table ID.`);
+    }
+    const map = {};
+    items.forEach(r => { map[r.id] = r.title; });
+    clientNames5 = map;
+    localStorage.setItem('invoice_client_names', JSON.stringify(map));
+  }catch(e){
+    console.error('Invoice client name sync failed:', e);
+    showError(`<strong>Invoice client name sync failed:</strong> ${e.message}`);
+  }
+}
+
+async function doSync5(){
+  if(!cfg.token || !cfg.accountId || !cfg.tableId5){
+    console.warn('Invoice: tableId5 not configured — skipping invoice volume sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.tableId5, {sort:[{field:FIELDS5.weDate, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords5 = items;
+    try{
+      localStorage.setItem('invoice_records', JSON.stringify(items));
+    }catch(quotaErr){
+      try{ localStorage.removeItem('invoice_records'); }catch(_){}
+      console.warn('Invoice dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync5 = new Date().toISOString();
+    localStorage.setItem('invoice_last_sync', lastSync5);
+    await syncClientNames5();
+    renderInvoiceVolumeCainiao();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>Invoice sync failed:</strong> ${e.message}${hint}`);
+  }
+}
+
+function clientLabel5(rec){
+  const v = getVal(rec, FIELDS5.client);
+  if(!v) return null;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map(item => {
+    if(item && typeof item === 'object'){
+      return item.title || clientNames5[item.id] || clientNames5[item.value] || item.id || item.value || '';
+    }
+    return clientNames5[item] || item;
+  }).filter(Boolean).join(', ');
+}
+
+function parseInvoiceRecords(){
+  if(!rawRecords5) return [];
+  return rawRecords5.map(r => {
+    const dObj = getVal(r, FIELDS5.weDate);
+    const dateStr = dObj && dObj.date ? dObj.date.slice(0,10) : null;
+    const wy = dateStr ? getISOWeekYear(new Date(dateStr+'T00:00:00')) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      year: wy ? wy.year : null,
+      week: wy ? wy.week : null,
+      client: clientLabel5(r),
+      totalHrs: num(r, FIELDS5.totalHrs),
+      totalAmt: num(r, FIELDS5.totalAmt)
+    };
+  }).filter(r => r.date);
+}
+
+function getInvoiceDefaultYear(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return new Date().getFullYear();
+  const curYear = new Date().getFullYear();
+  return years.includes(curYear) ? curYear : Math.max(...years);
+}
+
+function weeklySumsByClient(records, matchFn){
+  const byWeek = {};
+  records.forEach(r => {
+    if(!matchFn(r.client)) return;
+    if(!byWeek[r.week]) byWeek[r.week] = { amt: 0, hrs: 0 };
+    byWeek[r.week].amt += r.totalAmt || 0;
+    byWeek[r.week].hrs += r.totalHrs || 0;
+  });
+  return byWeek;
+}
+
+function renderInvoiceVolumeCainiao(){
+  const canvasEl = $('chartInvoiceVolumeCainiao');
+  if(!canvasEl) return;
+  const all = parseInvoiceRecords();
+  if(!all.length){
+    $('j_invoiceSub').textContent = 'No invoice data synced yet.';
+    $('j_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeCainiao']){ charts['chartInvoiceVolumeCainiao'].destroy(); delete charts['chartInvoiceVolumeCainiao']; }
+    return;
+  }
+  const isCainiao = name => /cainiao/i.test(name || '');
+  const year = getInvoiceDefaultYear(all);
+  const records = all.filter(r => r.year === year);
+  $('j_invoiceSub').textContent = `Year ${year} — matching client names containing "Cainiao"`;
+
+  const byWeekCainiao = weeklySumsByClient(records, isCainiao);
+  const allWeeks = Object.keys(byWeekCainiao).map(Number).sort((a,b)=>a-b);
+
+  if(!allWeeks.length){
+    $('j_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeCainiao']){ charts['chartInvoiceVolumeCainiao'].destroy(); delete charts['chartInvoiceVolumeCainiao']; }
+    return;
+  }
+
+  const labels = allWeeks.map(w => `W${String(w).padStart(2,'0')}`);
+  const cainiaoAmounts = allWeeks.map(w => (byWeekCainiao[w] && byWeekCainiao[w].amt) || 0);
+  const cainiaoTotal = cainiaoAmounts.reduce((a,b)=>a+b, 0);
+  const cainiaoHrs = allWeeks.reduce((a,w)=>a+((byWeekCainiao[w] && byWeekCainiao[w].hrs) || 0), 0);
+
+  $('j_invoiceCards').innerHTML = `
+    <div class="card">
+      <div class="label">Cainiao Total Invoiced (${year})</div>
+      <div class="value">$${cainiaoTotal.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+      <div class="delta">${cainiaoHrs.toLocaleString(undefined,{maximumFractionDigits:1})} hrs</div>
+    </div>
+  `;
+
+  makeChart('chartInvoiceVolumeCainiao', labels, [
+    {label:'Cainiao Invoice $', data: cainiaoAmounts, backgroundColor:'#ff9800'}
+  ]);
+}
+
+// init
+if(cfg.token && cfg.accountId && cfg.tableId4){
+  if(rawRecords4 && lastSync4){
+    setStatus4(`Loaded cached data — last synced ${new Date(lastSync4).toLocaleString()}. Click Sync to refresh.`, '');
+    buildFilterOptions4();
+    render4();
+    if(Object.keys(siteNames4).length === 0){
+      syncSiteNames4().then(() => { buildFilterOptions4(); render4(); });
+    }
+  } else {
+    setStatus4('Configured. Click Sync to pull data.', '');
+  }
+} else {
+  $('configPanel').classList.add('open');
+  setStatus4('Enter your SmartSuite credentials to get started.', 'error');
+}
+
+if(cfg.token && cfg.accountId && cfg.tableId5){
+  if(rawRecords5 && lastSync5){
+    renderInvoiceVolumeCainiao();
+    if(Object.keys(clientNames5).length === 0){
+      syncClientNames5().then(() => { renderInvoiceVolumeCainiao(); });
+    }
+  }
+} else {
+  console.warn('Invoice: tableId5 not configured — Weekly Invoice Volume box will stay empty until Settings are filled in and Sync is clicked.');
+}
+</script>
+</body>
+</html>

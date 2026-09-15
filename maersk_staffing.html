@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Maersk Staffing Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#1a1a1a; --panel:#242424; --panel2:#2e2e2e; --border:#3d3d3d;
+    --text:#e8e8e8; --muted:#9a9a9a; --accent:#32cd32; --accent2:#6b7280;
+    --good:#32cd32; --bad:#ff5757; --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); padding:24px;
+  }
+  h1{font-size:20px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:13px; margin-bottom:20px;}
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px;
+  }
+  .field{display:flex; flex-direction:column; gap:4px;}
+  .field label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  select, input[type=date], input[type=password], input[type=text]{
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:7px 10px; font-size:13px; min-width:140px;
+  }
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  button.secondary{background:var(--panel2); border:1px solid var(--border); color:var(--text);}
+  button:disabled{opacity:.5; cursor:default;}
+  #status{font-size:12px; color:var(--muted); margin-left:auto;}
+  #status.error{color:var(--bad);}
+  #status.ok{color:var(--good);}
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:20px;}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px;}
+  .card .label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  .card .value{font-size:24px; font-weight:700; margin-top:4px;}
+  .card .delta{font-size:12px; margin-top:2px;}
+  .delta.good{color:var(--good);} .delta.bad{color:var(--bad);}
+  .charts{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+  .chart-col{display:flex; flex-direction:column; gap:16px;}
+  @media (max-width:900px){.charts{grid-template-columns:1fr;}}
+  .chart-box{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:16px;}
+  .chart-box h3{margin:0 0 12px; font-size:14px;}
+  canvas{max-height:280px;}
+  #configPanel{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px; display:none;
+  }
+  #configPanel.open{display:block;}
+  #errorBanner{
+    display:none; background:#2a1418; border:1px solid var(--bad); color:#ffb3b3;
+    border-radius:var(--radius); padding:14px; margin-bottom:16px; font-size:13px; line-height:1.5;
+  }
+  #errorBanner.show{display:block;}
+</style>
+</head>
+<body>
+
+<h1>Maersk Staffing Dashboard</h1>
+<div class="sub">Staffing — Scheduled vs Present, New Hires, Short/Callouts/Terminations, Invoice Volume</div>
+
+<div id="errorBanner"></div>
+
+<div class="toolbar">
+  <div class="field">
+    <label>Week #</label>
+    <select id="m_weekFilter"><option value="">All weeks</option></select>
+  </div>
+  <div class="field">
+    <label>Site</label>
+    <select id="m_siteFilter"><option value="">All sites</option></select>
+  </div>
+  <div class="field">
+    <label>Shift</label>
+    <select id="m_shiftFilter"><option value="">All shifts</option></select>
+  </div>
+  <button id="syncBtn">⟳ Sync</button>
+  <button id="configBtn" class="secondary">⚙ Settings</button>
+  <span id="m_status">Not synced yet</span>
+</div>
+
+<div id="configPanel">
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    <div class="field">
+      <label>SmartSuite API Token</label>
+      <input type="password" id="apiToken" placeholder="Token ...">
+    </div>
+    <div class="field">
+      <label>Account ID</label>
+      <input type="text" id="accountId" placeholder="sz7b6s9h">
+    </div>
+    <div class="field">
+      <label>Table ID (Maersk Staffing)</label>
+      <input type="text" id="tableId2" placeholder="69207a77f8dc1cc2d92673d4">
+    </div>
+    <div class="field">
+      <label>Sites Table ID (Maersk, only if site is a linked record)</label>
+      <input type="text" id="sitesTableId2" placeholder="leave blank if site is a dropdown, not a link">
+    </div>
+    <div class="field">
+      <label>Table ID (Invoice NEW)</label>
+      <input type="text" id="tableId5" placeholder="697a0d8d373740929bd53200">
+    </div>
+    <div class="field">
+      <label>Clients Table ID (Invoice NEW, optional)</label>
+      <input type="text" id="clientsTableId5" placeholder="697a0d1ad3d812db44ebaa53">
+    </div>
+    <button id="saveConfigBtn">Save</button>
+  </div>
+  <div class="sub" style="margin-top:8px;">Stored locally in this file's browser storage only. Never sent anywhere except SmartSuite's API.</div>
+</div>
+
+<div id="m_siteDebug" style="display:none; background:#1a2a1a; border:1px solid #3d5d3d; color:#c8e8c8; border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:12px; font-family:monospace; white-space:pre-wrap;"></div>
+
+<div class="cards" id="m_cards"></div>
+
+<div class="charts">
+  <div class="chart-col">
+    <div class="chart-box"><h3>Scheduled vs Present</h3><canvas id="chartScheduled"></canvas></div>
+    <div class="chart-box"><h3>New Hires Requested vs New Employees Arrived</h3><canvas id="chartHires"></canvas></div>
+  </div>
+  <div class="chart-col">
+    <div class="chart-box"><h3>Short, Callouts &amp; Terminations</h3><canvas id="chartShortCalloutTerm"></canvas></div>
+  </div>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Scheduled vs Present — by Week</h3>
+  <canvas id="chartScheduledPresentWeekly"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>New Hires, Terminations &amp; Quits — by Week</h3>
+  <canvas id="chartHiresTermWeekly"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Weekly Invoice Volume — Maersk</h3>
+  <div class="sub" id="m_invoiceSub" style="margin-bottom:12px;"></div>
+  <div class="cards" id="m_invoiceCards" style="margin-bottom:12px;"></div>
+  <canvas id="chartInvoiceVolumeMaersk"></canvas>
+</div>
+
+<script>
+const FIELDS2 = {
+  scheduled: 'sb01a7db93', present: 's8850b7b5d',
+  activeCount: 's83cbfac39',
+  hiresReq: 'sc89ad99a6', hiresArrived: 'sbc2e05361',
+  short: 's0e3875020', callouts: 'sa1684c373',
+  termInvol: 'sa4596daf1', termVol: 's2b4b647c3',
+  date: 's58a52c405', week: 's6e7799690',
+  site: 'sb45425ea9', shift: 's79ee5d075'
+};
+const SITE_LABELS2 = { 'T787M': 'FL', 'iJuam': 'NJ', 'idh48': 'CA', 'rpLPV': 'TX' };
+const SHIFT_LABELS2 = {
+  'EGt2T': '1st', 'QOr3t': '2nd', 'x8rqU': '3rd', 'dH7eI': 'A', 'VYFHI': 'B',
+  '8Z2sP': 'C', 'Zq3R7': 'D', 'g6vDH': 'DONUT 1', 'ZWuHN': 'DONUT 2',
+  '50CWg': 'TEAM 4', 'TTKPU': 'TEAM 3', 'GmxYi': 'A1', '9iQMu': 'B1',
+  'oHGTS': 'A2', 'b4753': 'B2'
+};
+
+const FIELDS5 = {
+  client: 's1706773df', weDate: 'sace312a4c',
+  totalHrs: 's36d4b4624', totalAmt: 's529b96a0f'
+};
+
+const DEFAULT_CFG = {
+  token: '1b1e64df43e8f01eb429de372a04fe738b13c1ef',
+  accountId: 'sz7b6s9h',
+  tableId2: '69207a77f8dc1cc2d92673d4',
+  sitesTableId2: '',
+  tableId5: '697a0d8d373740929bd53200',
+  clientsTableId5: '697a0d1ad3d812db44ebaa53'
+};
+let cfg = Object.assign({}, DEFAULT_CFG);
+{
+  const savedCfg = JSON.parse(localStorage.getItem('maersk_cfg') || '{}');
+  Object.keys(savedCfg).forEach(k => {
+    if(savedCfg[k]) cfg[k] = savedCfg[k];
+  });
+}
+localStorage.setItem('maersk_cfg', JSON.stringify(cfg));
+
+let siteNames2 = JSON.parse(localStorage.getItem('maersk_site_names') || '{}');
+let rawRecords2 = JSON.parse(localStorage.getItem('maersk_records') || 'null');
+let lastSync2 = localStorage.getItem('maersk_last_sync');
+let clientNames5 = JSON.parse(localStorage.getItem('invoice_client_names') || '{}');
+let rawRecords5 = JSON.parse(localStorage.getItem('invoice_records') || 'null');
+let lastSync5 = localStorage.getItem('invoice_last_sync');
+
+const $ = id => document.getElementById(id);
+
+function fillConfigForm(){
+  $('apiToken').value = cfg.token || '';
+  $('accountId').value = cfg.accountId || '';
+  $('tableId2').value = cfg.tableId2 || '';
+  $('sitesTableId2').value = cfg.sitesTableId2 || '';
+  $('tableId5').value = cfg.tableId5 || '';
+  $('clientsTableId5').value = cfg.clientsTableId5 || '';
+}
+fillConfigForm();
+
+$('configBtn').onclick = () => $('configPanel').classList.toggle('open');
+$('saveConfigBtn').onclick = () => {
+  const entered = {
+    token: $('apiToken').value.trim(),
+    accountId: $('accountId').value.trim(),
+    tableId2: $('tableId2').value.trim(),
+    sitesTableId2: $('sitesTableId2').value.trim(),
+    tableId5: $('tableId5').value.trim(),
+    clientsTableId5: $('clientsTableId5').value.trim()
+  };
+  cfg = Object.assign({}, DEFAULT_CFG);
+  Object.keys(entered).forEach(k => { if(entered[k]) cfg[k] = entered[k]; });
+  localStorage.setItem('maersk_cfg', JSON.stringify(cfg));
+  fillConfigForm();
+  $('configPanel').classList.remove('open');
+  setStatus2('Settings saved. Click Sync to pull data.', '');
+};
+
+function setStatus2(msg, kind){
+  const el = $('m_status');
+  el.textContent = msg;
+  el.className = kind || '';
+}
+function showError(html){
+  const el = $('errorBanner');
+  el.innerHTML = html;
+  el.classList.add('show');
+}
+function clearError(){ $('errorBanner').classList.remove('show'); }
+
+async function smartsuiteFetch(tableId, body){
+  let offset = 0, limit = 1000, all = [];
+  while(true){
+    const res = await fetch('/.netlify/functions/smartsuite-proxy', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({
+        tableId,
+        token: cfg.token,
+        accountId: cfg.accountId,
+        body: body || {sort:[], filter:{}, hydrated:true},
+        offset, limit
+      })
+    });
+    if(!res.ok){
+      const text = await res.text().catch(()=> '');
+      throw new Error(`HTTP ${res.status} ${res.statusText} — ${text.slice(0,200)}`);
+    }
+    const data = await res.json();
+    all = all.concat(data.items || []);
+    if(!data.items || data.items.length < limit) break;
+    offset += limit;
+  }
+  return all;
+}
+
+function getVal(rec, slug){
+  const v = rec[slug];
+  if(v === undefined || v === null) return null;
+  return v;
+}
+function num(rec, slug){
+  const v = getVal(rec, slug);
+  if(v === null) return null;
+  const n = parseFloat(v);
+  return isNaN(n) ? null : n;
+}
+function sum(arr, key){ return arr.reduce((a,r)=> a + (r[key]||0), 0); }
+
+function getISOWeekYear(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((date - firstThursday) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+  return { week, year: date.getUTCFullYear() };
+}
+
+function fillSelect(id, values, allLabel, sortFn){
+  const sel = $(id);
+  const current = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`;
+  const arr = [...values];
+  arr.sort(sortFn || undefined);
+  arr.forEach(v => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    sel.appendChild(o);
+  });
+  sel.value = current;
+}
+
+let charts = {};
+function makeChart(id, labels, datasets){
+  if(charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), {
+    type:'bar',
+    data:{ labels, datasets },
+    options:{
+      responsive:true,
+      plugins:{ legend:{ labels:{ color:'#e6edf3' } } },
+      scales:{
+        x:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } },
+        y:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } }
+      }
+    }
+  });
+}
+
+// ===== Maersk Staffing =====
+
+async function doSync2(){
+  clearError();
+  if(!cfg.token || !cfg.accountId || !cfg.tableId2){
+    $('configPanel').classList.add('open');
+    setStatus2('Enter your API token, Account ID, and Table ID first.', 'error');
+    return;
+  }
+  setStatus2('Syncing…', '');
+  try{
+    const items = await smartsuiteFetch(cfg.tableId2, {sort:[{field:FIELDS2.date, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords2 = items;
+    let cachedToDisk = true;
+    try{
+      localStorage.setItem('maersk_records', JSON.stringify(items));
+    }catch(quotaErr){
+      cachedToDisk = false;
+      try{ localStorage.removeItem('maersk_records'); }catch(_){}
+      console.warn('Maersk dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync2 = new Date().toISOString();
+    localStorage.setItem('maersk_last_sync', lastSync2);
+    await syncSiteNames2();
+    const cacheNote = cachedToDisk ? '' : ' (dataset too large to cache — re-sync if you reload the page)';
+    setStatus2(`Synced ${items.length} records — ${new Date(lastSync2).toLocaleString()}${cacheNote}`, 'ok');
+    buildFilterOptions2();
+    render2();
+    printSiteDebug2();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>Maersk sync failed:</strong> ${e.message}${hint}`);
+    setStatus2('Sync failed', 'error');
+  }
+}
+
+async function syncAll(){
+  $('syncBtn').disabled = true;
+  try{
+    await doSync2();
+    await doSync5();
+  }finally{
+    $('syncBtn').disabled = false;
+  }
+}
+$('syncBtn').onclick = syncAll;
+
+function printSiteDebug2(){
+  const el = $('m_siteDebug');
+  if(!rawRecords2 || !rawRecords2.length){
+    el.style.display = 'none';
+    return;
+  }
+  const raw = rawRecords2[0][FIELDS2.site];
+  const records = parseRecords2();
+  const distinctSites = [...new Set(records.map(r => r.site).filter(Boolean))];
+  const sampleParsed = siteLabel2(rawRecords2[0]);
+  const rawStr = JSON.stringify(raw);
+  const looksLikeLinkedId = /[0-9a-f]{24}/i.test(rawStr || '');
+  const lines = [
+    `[Maersk site field debug — remove this box once fixed]`,
+    `FIELDS2.site slug = ${FIELDS2.site}`,
+    `cfg.sitesTableId2 = ${cfg.sitesTableId2 || '(empty — only needed if this is a linked record)'}`,
+    `siteNames2 map entries = ${Object.keys(siteNames2).length}`,
+    `Raw site value on record 1 = ${rawStr}`,
+    `Looks like a linked-record ID (24-char hex)? = ${looksLikeLinkedId}`,
+    `Parsed site label on record 1 = ${JSON.stringify(sampleParsed)}`,
+    `Distinct parsed site values across all records = ${JSON.stringify(distinctSites)}`,
+    `m_siteFilter dropdown currently selected = ${JSON.stringify($('m_siteFilter').value)}`
+  ];
+  el.textContent = lines.join('\n');
+  el.style.display = 'block';
+}
+
+function siteLabel2(rec){
+  const v = getVal(rec, FIELDS2.site);
+  if(!v) return null;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map(item => {
+    if(item && typeof item === 'object'){
+      // Could be a hydrated single-select ({value,label}) or a hydrated
+      // linked-record ({id,title}) — try every shape we know about.
+      return item.label || item.title || SITE_LABELS2[item.value] || siteNames2[item.id] || siteNames2[item.value] || item.id || item.value || '';
+    }
+    // Plain string — could be a single-select choice value or a raw linked-record ID.
+    return SITE_LABELS2[item] || siteNames2[item] || item;
+  }).filter(Boolean).join(', ');
+}
+async function syncSiteNames2(){
+  if(!cfg.sitesTableId2) return; // optional — only needed if site turns out to be a linked record
+  try{
+    const items = await smartsuiteFetch(cfg.sitesTableId2, {sort:[], filter:{}});
+    const map = {};
+    items.forEach(r => { map[r.id] = r.title; });
+    siteNames2 = map;
+    localStorage.setItem('maersk_site_names', JSON.stringify(map));
+  }catch(e){
+    console.warn('Maersk site name sync failed (non-fatal):', e);
+  }
+}
+function shiftLabel2(rec){
+  const v = getVal(rec, FIELDS2.shift);
+  if(v === null) return null;
+  if(Array.isArray(v)){
+    return v.map(x => (typeof x === 'object' ? (x.label||x.value) : (SHIFT_LABELS2[x]||x))).join(', ');
+  }
+  return SHIFT_LABELS2[v] || v;
+}
+
+function parseRecords2(){
+  if(!rawRecords2) return [];
+  return rawRecords2.map(r => {
+    const dateObj = getVal(r, FIELDS2.date);
+    const dateStr = dateObj && dateObj.date ? dateObj.date.slice(0,10) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      year: dateStr ? parseInt(dateStr.slice(0,4), 10) : null,
+      week: num(r, FIELDS2.week),
+      site: siteLabel2(r),
+      shift: shiftLabel2(r),
+      scheduled: num(r, FIELDS2.scheduled),
+      present: num(r, FIELDS2.present),
+      activeCount: num(r, FIELDS2.activeCount),
+      hiresReq: num(r, FIELDS2.hiresReq),
+      hiresArrived: num(r, FIELDS2.hiresArrived),
+      short: num(r, FIELDS2.short),
+      callouts: num(r, FIELDS2.callouts),
+      termInvol: num(r, FIELDS2.termInvol),
+      termVol: num(r, FIELDS2.termVol)
+    };
+  }).filter(r => r.date);
+}
+
+function buildFilterOptions2(){
+  const records = parseRecords2();
+  const sites = new Set(), shifts = new Set(), weeks = new Set();
+  records.forEach(r => {
+    if(r.site) r.site.split(', ').forEach(s => sites.add(s));
+    if(r.shift) r.shift.split(', ').forEach(s => shifts.add(s));
+    if(r.week !== null && r.week !== undefined) weeks.add(r.week);
+  });
+  fillSelect('m_siteFilter', sites, 'All sites');
+  fillSelect('m_shiftFilter', shifts, 'All shifts');
+  fillSelect('m_weekFilter', weeks, 'All weeks', (a,b)=>a-b);
+
+  if(!filtersInitialized2){
+    applyDefaultWeekFilter2(records);
+    filtersInitialized2 = true;
+  }
+}
+
+let filtersInitialized2 = false;
+
+function applyDefaultWeekFilter2(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return;
+  const maxYear = Math.max(...years);
+  const { week: curWeek, year: curYear } = getISOWeekYear(new Date());
+
+  let targetYear, targetWeek;
+  const weeksThisYear = records.filter(r => r.year === curYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+  if(years.includes(curYear) && weeksThisYear.includes(curWeek)){
+    targetYear = curYear;
+    targetWeek = curWeek;
+  } else {
+    targetYear = maxYear;
+    const weeksInTargetYear = records.filter(r => r.year === targetYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+    targetWeek = weeksInTargetYear.length ? Math.max(...weeksInTargetYear) : null;
+  }
+  if(targetWeek === null) return;
+
+  $('m_weekFilter').value = String(targetWeek);
+}
+
+function filteredRecords2(){
+  const week = $('m_weekFilter').value, site = $('m_siteFilter').value, shift = $('m_shiftFilter').value;
+  return parseRecords2().filter(r => {
+    if(week && String(r.week) !== week) return false;
+    if(site && !(r.site||'').includes(site)) return false;
+    if(shift && !(r.shift||'').includes(shift)) return false;
+    return true;
+  });
+}
+
+function aggregate2(records){
+  const groups = {};
+  records.forEach(r => {
+    if(!groups[r.date]) groups[r.date] = [];
+    groups[r.date].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      scheduled: sum(recs,'scheduled'), present: sum(recs,'present'),
+      activeCount: sum(recs,'activeCount'),
+      hiresReq: sum(recs,'hiresReq'), hiresArrived: sum(recs,'hiresArrived'),
+      short: sum(recs,'short'), callouts: sum(recs,'callouts'),
+      terminations: sum(recs,'termInvol') + sum(recs,'termVol')
+    };
+  });
+}
+
+function renderCards2(rows){
+  const t = rows.reduce((a,r)=>({
+    scheduled: a.scheduled + r.scheduled, present: a.present + r.present,
+    activeCount: a.activeCount + r.activeCount,
+    hiresReq: a.hiresReq + r.hiresReq, hiresArrived: a.hiresArrived + r.hiresArrived,
+    short: a.short + r.short, callouts: a.callouts + r.callouts,
+    terminations: a.terminations + r.terminations
+  }), {scheduled:0,present:0,activeCount:0,hiresReq:0,hiresArrived:0,short:0,callouts:0,terminations:0});
+
+  const pctDelta = (act, plan) => plan ? (((act-plan)/plan)*100).toFixed(1) : '—';
+  const card = (label, planVal, actVal) => {
+    const d = pctDelta(actVal, planVal);
+    const cls = (d==='—') ? '' : (parseFloat(d) >= 0 ? 'good' : 'bad');
+    return `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${actVal.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+      <div class="delta ${cls}">vs ${planVal.toLocaleString(undefined,{maximumFractionDigits:1})} (${d==='—'?'—':d+'%'})</div>
+    </div>`;
+  };
+  const simpleCard = (label, val) => `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${val.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+    </div>`;
+  $('m_cards').innerHTML = [
+    simpleCard('Active Count', t.activeCount),
+    card('Present vs Scheduled', t.scheduled, t.present),
+    card('New Hires Arrived vs Requested', t.hiresReq, t.hiresArrived),
+    simpleCard('Total Short', t.short),
+    simpleCard('Total Callouts', t.callouts),
+    simpleCard('Total Terminations', t.terminations)
+  ].join('');
+}
+
+function aggregateByWeek2(records){
+  const groups = {};
+  records.forEach(r => {
+    if(r.week === null || r.week === undefined) return;
+    const key = `${r.year||''}-W${String(r.week).padStart(2,'0')}`;
+    if(!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      scheduled: sum(recs,'scheduled'), present: sum(recs,'present'),
+      hiresArrived: sum(recs,'hiresArrived'),
+      short: sum(recs,'short'), callouts: sum(recs,'callouts'),
+      terminations: sum(recs,'termInvol'), quits: sum(recs,'termVol')
+    };
+  });
+}
+
+function renderWeeklyScheduledPresent2(){
+  const canvasEl = $('chartScheduledPresentWeekly');
+  if(!canvasEl) return;
+  const records = filteredRecords2();
+  if(!records.length){
+    if(charts['chartScheduledPresentWeekly']){ charts['chartScheduledPresentWeekly'].destroy(); delete charts['chartScheduledPresentWeekly']; }
+    return;
+  }
+  const rows = aggregateByWeek2(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartScheduledPresentWeekly', labels, [
+    {label:'Scheduled', data: rows.map(r=>r.scheduled), backgroundColor:'#6b7280'},
+    {label:'Present', data: rows.map(r=>r.present), backgroundColor:'#32cd32'}
+  ]);
+}
+
+function renderWeeklyHiresTerm2(){
+  const canvasEl = $('chartHiresTermWeekly');
+  if(!canvasEl) return;
+  const records = filteredRecords2();
+  if(!records.length){
+    if(charts['chartHiresTermWeekly']){ charts['chartHiresTermWeekly'].destroy(); delete charts['chartHiresTermWeekly']; }
+    return;
+  }
+  const rows = aggregateByWeek2(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartHiresTermWeekly', labels, [
+    {label:'New Hires', data: rows.map(r=>r.hiresArrived), backgroundColor:'#32cd32'},
+    {label:'Terminations', data: rows.map(r=>r.terminations), backgroundColor:'#ff5757'},
+    {label:'Quit (Voluntary)', data: rows.map(r=>r.quits), backgroundColor:'#883CD0'}
+  ]);
+}
+
+function render2(){
+  const records = filteredRecords2();
+  renderWeeklyScheduledPresent2();
+  renderWeeklyHiresTerm2();
+  if(!records.length){
+    $('m_cards').innerHTML = '';
+    ['chartScheduled','chartHires','chartShortCalloutTerm'].forEach(id=>{
+      if(charts[id]){ charts[id].destroy(); delete charts[id]; }
+    });
+    return;
+  }
+  const rows = aggregate2(records);
+  const labels = rows.map(r => r.key);
+
+  renderCards2(rows);
+
+  makeChart('chartScheduled', labels, [
+    {label:'Scheduled', data: rows.map(r=>r.scheduled), backgroundColor:'#6b7280'},
+    {label:'Present', data: rows.map(r=>r.present), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartHires', labels, [
+    {label:'New Hires Requested', data: rows.map(r=>r.hiresReq), backgroundColor:'#6b7280'},
+    {label:'New Employees Arrived', data: rows.map(r=>r.hiresArrived), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartShortCalloutTerm', labels, [
+    {label:'Short', data: rows.map(r=>r.short), backgroundColor:'#32cd32'},
+    {label:'Callouts', data: rows.map(r=>r.callouts), backgroundColor:'#6b7280'},
+    {label:'Terminations', data: rows.map(r=>r.terminations), backgroundColor:'#ff5757'}
+  ]);
+}
+
+['m_weekFilter','m_siteFilter','m_shiftFilter'].forEach(id => $(id).addEventListener('change', render2));
+
+// ===== Invoice NEW table (Weekly Invoice Volume: Maersk) =====
+
+async function syncClientNames5(){
+  if(!cfg.clientsTableId5){
+    console.warn('Invoice: clientsTableId5 is empty — client names will show as raw linked-record IDs.');
+    showError('<strong>Invoice client names not loading:</strong> the "Clients Table ID (Invoice NEW, optional)" field in Settings is empty. Add 697a0d1ad3d812db44ebaa53, save, and re-sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.clientsTableId5, {sort:[], filter:{}});
+    if(!items.length){
+      showError(`<strong>Invoice client names:</strong> the Clients table (${cfg.clientsTableId5}) returned 0 records. Either the token doesn't have access to it, or this is the wrong table ID.`);
+    }
+    const map = {};
+    items.forEach(r => { map[r.id] = r.title; });
+    clientNames5 = map;
+    localStorage.setItem('invoice_client_names', JSON.stringify(map));
+  }catch(e){
+    console.error('Invoice client name sync failed:', e);
+    showError(`<strong>Invoice client name sync failed:</strong> ${e.message}`);
+  }
+}
+
+async function doSync5(){
+  if(!cfg.token || !cfg.accountId || !cfg.tableId5){
+    console.warn('Invoice: tableId5 not configured — skipping invoice volume sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.tableId5, {sort:[{field:FIELDS5.weDate, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords5 = items;
+    try{
+      localStorage.setItem('invoice_records', JSON.stringify(items));
+    }catch(quotaErr){
+      try{ localStorage.removeItem('invoice_records'); }catch(_){}
+      console.warn('Invoice dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync5 = new Date().toISOString();
+    localStorage.setItem('invoice_last_sync', lastSync5);
+    await syncClientNames5();
+    renderInvoiceVolumeMaersk();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>Invoice sync failed:</strong> ${e.message}${hint}`);
+  }
+}
+
+function clientLabel5(rec){
+  const v = getVal(rec, FIELDS5.client);
+  if(!v) return null;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map(item => {
+    if(item && typeof item === 'object'){
+      return item.title || clientNames5[item.id] || clientNames5[item.value] || item.id || item.value || '';
+    }
+    return clientNames5[item] || item;
+  }).filter(Boolean).join(', ');
+}
+
+function parseInvoiceRecords(){
+  if(!rawRecords5) return [];
+  return rawRecords5.map(r => {
+    const dObj = getVal(r, FIELDS5.weDate);
+    const dateStr = dObj && dObj.date ? dObj.date.slice(0,10) : null;
+    const wy = dateStr ? getISOWeekYear(new Date(dateStr+'T00:00:00')) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      year: wy ? wy.year : null,
+      week: wy ? wy.week : null,
+      client: clientLabel5(r),
+      totalHrs: num(r, FIELDS5.totalHrs),
+      totalAmt: num(r, FIELDS5.totalAmt)
+    };
+  }).filter(r => r.date);
+}
+
+function getInvoiceDefaultYear(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return new Date().getFullYear();
+  const curYear = new Date().getFullYear();
+  return years.includes(curYear) ? curYear : Math.max(...years);
+}
+
+function weeklySumsByClient(records, matchFn){
+  const byWeek = {};
+  records.forEach(r => {
+    if(!matchFn(r.client)) return;
+    if(!byWeek[r.week]) byWeek[r.week] = { amt: 0, hrs: 0 };
+    byWeek[r.week].amt += r.totalAmt || 0;
+    byWeek[r.week].hrs += r.totalHrs || 0;
+  });
+  return byWeek;
+}
+
+function renderInvoiceVolumeMaersk(){
+  const canvasEl = $('chartInvoiceVolumeMaersk');
+  if(!canvasEl) return;
+  const all = parseInvoiceRecords();
+  if(!all.length){
+    $('m_invoiceSub').textContent = 'No invoice data synced yet.';
+    $('m_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeMaersk']){ charts['chartInvoiceVolumeMaersk'].destroy(); delete charts['chartInvoiceVolumeMaersk']; }
+    return;
+  }
+  const isMaersk = name => /maersk/i.test(name || '');
+  const year = getInvoiceDefaultYear(all);
+  const records = all.filter(r => r.year === year);
+  $('m_invoiceSub').textContent = `Year ${year} — matching client names containing "Maersk"`;
+
+  const byWeek = weeklySumsByClient(records, isMaersk);
+  const weeks = Object.keys(byWeek).map(Number).sort((a,b)=>a-b);
+  if(!weeks.length){
+    $('m_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeMaersk']){ charts['chartInvoiceVolumeMaersk'].destroy(); delete charts['chartInvoiceVolumeMaersk']; }
+    return;
+  }
+  const labels = weeks.map(w => `W${String(w).padStart(2,'0')}`);
+  const amounts = weeks.map(w => byWeek[w].amt);
+  const totalAmt = amounts.reduce((a,b)=>a+b, 0);
+  const totalHrs = weeks.reduce((a,w)=>a+byWeek[w].hrs, 0);
+
+  $('m_invoiceCards').innerHTML = `
+    <div class="card">
+      <div class="label">Maersk Total Invoiced (${year})</div>
+      <div class="value">$${totalAmt.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+    </div>
+    <div class="card">
+      <div class="label">Maersk Total Hours (${year})</div>
+      <div class="value">${totalHrs.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+    </div>
+    <div class="card">
+      <div class="label">Weeks with Invoices</div>
+      <div class="value">${weeks.length}</div>
+    </div>
+  `;
+
+  makeChart('chartInvoiceVolumeMaersk', labels, [
+    {label:'Maersk Invoice $', data: amounts, backgroundColor:'#4ecdc4'}
+  ]);
+}
+
+// init
+if(cfg.token && cfg.accountId && cfg.tableId2){
+  if(rawRecords2 && lastSync2){
+    setStatus2(`Loaded cached data — last synced ${new Date(lastSync2).toLocaleString()}. Click Sync to refresh.`, '');
+    buildFilterOptions2();
+    render2();
+    printSiteDebug2();
+  } else {
+    setStatus2('Configured. Click Sync to pull data.', '');
+  }
+} else {
+  $('configPanel').classList.add('open');
+  setStatus2('Enter your SmartSuite credentials to get started.', 'error');
+}
+
+if(cfg.token && cfg.accountId && cfg.tableId5){
+  if(rawRecords5 && lastSync5){
+    renderInvoiceVolumeMaersk();
+    if(Object.keys(clientNames5).length === 0){
+      syncClientNames5().then(() => { renderInvoiceVolumeMaersk(); });
+    }
+  }
+} else {
+  console.warn('Invoice: tableId5 not configured — Weekly Invoice Volume box will stay empty until Settings are filled in and Sync is clicked.');
+}
+</script>
+</body>
+</html>

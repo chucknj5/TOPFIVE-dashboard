@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Lifetime Brands Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#1a1a1a; --panel:#242424; --panel2:#2e2e2e; --border:#3d3d3d;
+    --text:#e8e8e8; --muted:#9a9a9a; --accent:#32cd32; --accent2:#6b7280;
+    --good:#32cd32; --bad:#ff5757; --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); padding:24px;
+  }
+  h1{font-size:20px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:13px; margin-bottom:20px;}
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px;
+  }
+  .field{display:flex; flex-direction:column; gap:4px;}
+  .field label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  select, input[type=date], input[type=password], input[type=text]{
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:7px 10px; font-size:13px; min-width:140px;
+  }
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  button.secondary{background:var(--panel2); border:1px solid var(--border); color:var(--text);}
+  button:disabled{opacity:.5; cursor:default;}
+  #status{font-size:12px; color:var(--muted); margin-left:auto;}
+  #status.error{color:var(--bad);}
+  #status.ok{color:var(--good);}
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:20px;}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px;}
+  .card .label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  .card .value{font-size:24px; font-weight:700; margin-top:4px;}
+  .card .delta{font-size:12px; margin-top:2px;}
+  .delta.good{color:var(--good);} .delta.bad{color:var(--bad);}
+  .charts{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+  .chart-col{display:flex; flex-direction:column; gap:16px;}
+  @media (max-width:900px){.charts{grid-template-columns:1fr;}}
+  .chart-box{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:16px;}
+  .chart-box h3{margin:0 0 12px; font-size:14px;}
+  canvas{max-height:280px;}
+  #configPanel{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px; display:none;
+  }
+  #configPanel.open{display:block;}
+  #errorBanner{
+    display:none; background:#2a1418; border:1px solid var(--bad); color:#ffb3b3;
+    border-radius:var(--radius); padding:14px; margin-bottom:16px; font-size:13px; line-height:1.5;
+  }
+  #errorBanner.show{display:block;}
+</style>
+</head>
+<body>
+
+<h1>Lifetime Brands Dashboard</h1>
+<div class="sub">Scheduled vs Present, New Hires, Terminations, Department Volume, Invoice Volume</div>
+
+<div id="errorBanner"></div>
+
+<div class="toolbar">
+  <div class="field">
+    <label>Week #</label>
+    <select id="l_weekFilter"><option value="">All weeks</option></select>
+  </div>
+  <div class="field">
+    <label>Shift</label>
+    <select id="l_shiftFilter"><option value="">All shifts</option></select>
+  </div>
+  <button id="syncBtn">⟳ Sync</button>
+  <button id="configBtn" class="secondary">⚙ Settings</button>
+  <span id="l_status">Not synced yet</span>
+</div>
+
+<div id="configPanel">
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    <div class="field">
+      <label>SmartSuite API Token</label>
+      <input type="password" id="apiToken" placeholder="Token ...">
+    </div>
+    <div class="field">
+      <label>Account ID</label>
+      <input type="text" id="accountId" placeholder="sz7b6s9h">
+    </div>
+    <div class="field">
+      <label>Table ID (EOS Report — Lifetime Brands)</label>
+      <input type="text" id="tableId7" placeholder="69ef6c60338ec1451030f3b5">
+    </div>
+    <div class="field">
+      <label>Table ID (Invoice NEW)</label>
+      <input type="text" id="tableId5" placeholder="697a0d8d373740929bd53200">
+    </div>
+    <div class="field">
+      <label>Clients Table ID (Invoice NEW, optional)</label>
+      <input type="text" id="clientsTableId5" placeholder="697a0d1ad3d812db44ebaa53">
+    </div>
+    <button id="saveConfigBtn">Save</button>
+  </div>
+  <div class="sub" style="margin-top:8px;">Stored locally in this file's browser storage only. Never sent anywhere except SmartSuite's API.</div>
+</div>
+
+<div class="cards" id="l_cards"></div>
+
+<div class="charts">
+  <div class="chart-col">
+    <div class="chart-box"><h3>Scheduled vs Present</h3><canvas id="chartSchedPresent"></canvas></div>
+    <div class="chart-box"><h3>New Hires Requested vs Arrived</h3><canvas id="chartHires"></canvas></div>
+  </div>
+  <div class="chart-col">
+    <div class="chart-box"><h3>Callouts, Scheduled Off &amp; Terminations</h3><canvas id="chartCalloutsTerm"></canvas></div>
+  </div>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Scheduled vs Present — by Week</h3>
+  <canvas id="chartSchedPresentWeekly"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>New Hires &amp; Terminations (Voluntary + Involuntary) — by Week</h3>
+  <canvas id="chartHiresTermWeekly"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Volume by Department (Total for Selection)</h3>
+  <canvas id="chartDeptVolume"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Weekly Invoice Volume — Lifetime Brands</h3>
+  <div class="sub" id="l_invoiceSub" style="margin-bottom:12px;"></div>
+  <div class="cards" id="l_invoiceCards" style="margin-bottom:12px;"></div>
+  <canvas id="chartInvoiceVolumeLB"></canvas>
+</div>
+
+<script>
+const FIELDS7 = {
+  scheduled: 'sb04b1e276', present: 's8850b7b5d',
+  callouts: 'sa1684c373', scheduledOff: 'sb5e5b494b',
+  hiresReq: 's3e91284c5', hiresArrived: 'sbc2e05361',
+  termInvol: 'sa4596daf1', termVol: 's2b4b647c3',
+  date: 's58a52c405', week: 's7300d0f68', shift: 's235bfed8a',
+  dept: {
+    pp: 'sc8460842c', product: 'ss6mncza', om: 'srf7e2tq', io: 'shxpdj1z', dp: 'sf7xp9lh',
+    bulk: 'sr5n35ne', shipping: 's662jue2', receiving: 'swvddcbw',
+    walmart: 'sfgguo8b', maintenance: 'syioor6v'
+  }
+};
+const DEPT_ORDER = ['pp','product','om','io','dp','bulk','shipping','receiving','walmart','maintenance'];
+const DEPT_LABELS7 = {
+  pp:'PP', product:'PRODUCT', om:'OM', io:'IO', dp:'DP', bulk:'BULK',
+  shipping:'SHIPPING', receiving:'RECEIVING', walmart:'WALMART', maintenance:'MAINTENANCE'
+};
+
+const FIELDS5 = {
+  client: 's1706773df', weDate: 'sace312a4c',
+  totalHrs: 's36d4b4624', totalAmt: 's529b96a0f'
+};
+
+const DEFAULT_CFG = {
+  token: '1b1e64df43e8f01eb429de372a04fe738b13c1ef',
+  accountId: 'sz7b6s9h',
+  tableId7: '69ef6c60338ec1451030f3b5',
+  tableId5: '697a0d8d373740929bd53200',
+  clientsTableId5: '697a0d1ad3d812db44ebaa53'
+};
+let cfg = Object.assign({}, DEFAULT_CFG);
+{
+  const savedCfg = JSON.parse(localStorage.getItem('lb_cfg') || '{}');
+  Object.keys(savedCfg).forEach(k => {
+    if(savedCfg[k]) cfg[k] = savedCfg[k];
+  });
+}
+localStorage.setItem('lb_cfg', JSON.stringify(cfg));
+
+let rawRecords7 = JSON.parse(localStorage.getItem('lb_records') || 'null');
+let lastSync7 = localStorage.getItem('lb_last_sync');
+let clientNames5 = JSON.parse(localStorage.getItem('invoice_client_names') || '{}');
+let rawRecords5 = JSON.parse(localStorage.getItem('invoice_records') || 'null');
+let lastSync5 = localStorage.getItem('invoice_last_sync');
+
+const $ = id => document.getElementById(id);
+
+function fillConfigForm(){
+  $('apiToken').value = cfg.token || '';
+  $('accountId').value = cfg.accountId || '';
+  $('tableId7').value = cfg.tableId7 || '';
+  $('tableId5').value = cfg.tableId5 || '';
+  $('clientsTableId5').value = cfg.clientsTableId5 || '';
+}
+fillConfigForm();
+
+$('configBtn').onclick = () => $('configPanel').classList.toggle('open');
+$('saveConfigBtn').onclick = () => {
+  const entered = {
+    token: $('apiToken').value.trim(),
+    accountId: $('accountId').value.trim(),
+    tableId7: $('tableId7').value.trim(),
+    tableId5: $('tableId5').value.trim(),
+    clientsTableId5: $('clientsTableId5').value.trim()
+  };
+  cfg = Object.assign({}, DEFAULT_CFG);
+  Object.keys(entered).forEach(k => { if(entered[k]) cfg[k] = entered[k]; });
+  localStorage.setItem('lb_cfg', JSON.stringify(cfg));
+  fillConfigForm();
+  $('configPanel').classList.remove('open');
+  setStatus7('Settings saved. Click Sync to pull data.', '');
+};
+
+function setStatus7(msg, kind){
+  const el = $('l_status');
+  el.textContent = msg;
+  el.className = kind || '';
+}
+function showError(html){
+  const el = $('errorBanner');
+  el.innerHTML = html;
+  el.classList.add('show');
+}
+function clearError(){ $('errorBanner').classList.remove('show'); }
+
+async function smartsuiteFetch(tableId, body){
+  let offset = 0, limit = 1000, all = [];
+  while(true){
+    const res = await fetch('/.netlify/functions/smartsuite-proxy', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({
+        tableId,
+        token: cfg.token,
+        accountId: cfg.accountId,
+        body: body || {sort:[], filter:{}, hydrated:true},
+        offset, limit
+      })
+    });
+    if(!res.ok){
+      const text = await res.text().catch(()=> '');
+      throw new Error(`HTTP ${res.status} ${res.statusText} — ${text.slice(0,200)}`);
+    }
+    const data = await res.json();
+    all = all.concat(data.items || []);
+    if(!data.items || data.items.length < limit) break;
+    offset += limit;
+  }
+  return all;
+}
+
+function getVal(rec, slug){
+  const v = rec[slug];
+  if(v === undefined || v === null) return null;
+  return v;
+}
+function num(rec, slug){
+  const v = getVal(rec, slug);
+  if(v === null) return null;
+  const n = parseFloat(v);
+  return isNaN(n) ? null : n;
+}
+function sum(arr, key){ return arr.reduce((a,r)=> a + (r[key]||0), 0); }
+
+function getISOWeekYear(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((date - firstThursday) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+  return { week, year: date.getUTCFullYear() };
+}
+
+function fillSelect(id, values, allLabel, sortFn){
+  const sel = $(id);
+  const current = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`;
+  const arr = [...values];
+  arr.sort(sortFn || undefined);
+  arr.forEach(v => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    sel.appendChild(o);
+  });
+  sel.value = current;
+}
+
+let charts = {};
+function makeChart(id, labels, datasets){
+  if(charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), {
+    type:'bar',
+    data:{ labels, datasets },
+    options:{
+      responsive:true,
+      plugins:{ legend:{ labels:{ color:'#e6edf3' } } },
+      scales:{
+        x:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } },
+        y:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } }
+      }
+    }
+  });
+}
+
+// ===== EOS Report (Lifetime Brands) =====
+
+async function doSync7(){
+  clearError();
+  if(!cfg.token || !cfg.accountId || !cfg.tableId7){
+    $('configPanel').classList.add('open');
+    setStatus7('Enter your API token, Account ID, and Table ID first.', 'error');
+    return;
+  }
+  setStatus7('Syncing…', '');
+  try{
+    const items = await smartsuiteFetch(cfg.tableId7, {sort:[{field:FIELDS7.date, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords7 = items;
+    let cachedToDisk = true;
+    try{
+      localStorage.setItem('lb_records', JSON.stringify(items));
+    }catch(quotaErr){
+      cachedToDisk = false;
+      try{ localStorage.removeItem('lb_records'); }catch(_){}
+      console.warn('Lifetime Brands dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync7 = new Date().toISOString();
+    localStorage.setItem('lb_last_sync', lastSync7);
+    const cacheNote = cachedToDisk ? '' : ' (dataset too large to cache — re-sync if you reload the page)';
+    setStatus7(`Synced ${items.length} records — ${new Date(lastSync7).toLocaleString()}${cacheNote}`, 'ok');
+    buildFilterOptions7();
+    render7();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>Lifetime Brands sync failed:</strong> ${e.message}${hint}`);
+    setStatus7('Sync failed', 'error');
+  }
+}
+
+async function syncAll(){
+  $('syncBtn').disabled = true;
+  try{
+    await doSync7();
+    await doSync5();
+  }finally{
+    $('syncBtn').disabled = false;
+  }
+}
+$('syncBtn').onclick = syncAll;
+
+function getDate7(rec){
+  const d = getVal(rec, FIELDS7.date);
+  if(!d) return null;
+  if(typeof d === 'string') return d.slice(0,10);
+  if(d.date) return d.date.slice(0,10);
+  return null;
+}
+
+function parseRecords7(){
+  if(!rawRecords7) return [];
+  return rawRecords7.map(r => {
+    const dateStr = getDate7(r);
+    const wy = dateStr ? getISOWeekYear(new Date(dateStr+'T00:00:00')) : null;
+    const rec = {
+      id: r.id,
+      date: dateStr,
+      year: wy ? wy.year : null,
+      week: wy ? wy.week : null,
+      shift: num(r, FIELDS7.shift),
+      scheduled: num(r, FIELDS7.scheduled),
+      present: num(r, FIELDS7.present),
+      callouts: num(r, FIELDS7.callouts),
+      scheduledOff: num(r, FIELDS7.scheduledOff),
+      hiresReq: num(r, FIELDS7.hiresReq),
+      hiresArrived: num(r, FIELDS7.hiresArrived),
+      termInvol: num(r, FIELDS7.termInvol),
+      termVol: num(r, FIELDS7.termVol)
+    };
+    DEPT_ORDER.forEach(key => { rec['dept_'+key] = num(r, FIELDS7.dept[key]); });
+    return rec;
+  }).filter(r => r.date);
+}
+
+let filtersInitialized7 = false;
+
+function buildFilterOptions7(){
+  const records = parseRecords7();
+  const shifts = new Set(), weeks = new Set();
+  records.forEach(r => {
+    if(r.shift !== null && r.shift !== undefined) shifts.add(r.shift);
+    if(r.week !== null && r.week !== undefined) weeks.add(r.week);
+  });
+  fillSelect('l_shiftFilter', shifts, 'All shifts', (a,b)=>a-b);
+  fillSelect('l_weekFilter', weeks, 'All weeks', (a,b)=>a-b);
+
+  if(!filtersInitialized7){
+    applyDefaultWeekFilter7(records);
+    filtersInitialized7 = true;
+  }
+}
+
+function applyDefaultWeekFilter7(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return;
+  const maxYear = Math.max(...years);
+  const { week: curWeek, year: curYear } = getISOWeekYear(new Date());
+
+  let targetYear, targetWeek;
+  const weeksThisYear = records.filter(r => r.year === curYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+  if(years.includes(curYear) && weeksThisYear.includes(curWeek)){
+    targetYear = curYear;
+    targetWeek = curWeek;
+  } else {
+    targetYear = maxYear;
+    const weeksInTargetYear = records.filter(r => r.year === targetYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+    targetWeek = weeksInTargetYear.length ? Math.max(...weeksInTargetYear) : null;
+  }
+  if(targetWeek === null) return;
+
+  $('l_weekFilter').value = String(targetWeek);
+}
+
+function filteredRecords7(){
+  const week = $('l_weekFilter').value, shift = $('l_shiftFilter').value;
+  return parseRecords7().filter(r => {
+    if(week && String(r.week) !== week) return false;
+    if(shift && String(r.shift) !== shift) return false;
+    return true;
+  });
+}
+
+function aggregate7(records){
+  const groups = {};
+  records.forEach(r => {
+    if(!groups[r.date]) groups[r.date] = [];
+    groups[r.date].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      scheduled: sum(recs,'scheduled'), present: sum(recs,'present'),
+      callouts: sum(recs,'callouts'), scheduledOff: sum(recs,'scheduledOff'),
+      hiresReq: sum(recs,'hiresReq'), hiresArrived: sum(recs,'hiresArrived'),
+      terminations: sum(recs,'termInvol') + sum(recs,'termVol')
+    };
+  });
+}
+
+function aggregateByWeek7(records){
+  const groups = {};
+  records.forEach(r => {
+    if(r.week === null || r.week === undefined) return;
+    const key = `${r.year||''}-W${String(r.week).padStart(2,'0')}`;
+    if(!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      scheduled: sum(recs,'scheduled'), present: sum(recs,'present'),
+      hiresArrived: sum(recs,'hiresArrived'),
+      terminations: sum(recs,'termInvol') + sum(recs,'termVol')
+    };
+  });
+}
+
+function renderCards7(rows){
+  const t = rows.reduce((a,r)=>({
+    scheduled: a.scheduled + r.scheduled, present: a.present + r.present,
+    callouts: a.callouts + r.callouts, scheduledOff: a.scheduledOff + r.scheduledOff,
+    hiresReq: a.hiresReq + r.hiresReq, hiresArrived: a.hiresArrived + r.hiresArrived,
+    terminations: a.terminations + r.terminations
+  }), {scheduled:0,present:0,callouts:0,scheduledOff:0,hiresReq:0,hiresArrived:0,terminations:0});
+
+  const pctDelta = (act, plan) => plan ? (((act-plan)/plan)*100).toFixed(1) : '—';
+  const card = (label, planVal, actVal) => {
+    const d = pctDelta(actVal, planVal);
+    const cls = (d==='—') ? '' : (parseFloat(d) >= 0 ? 'good' : 'bad');
+    return `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${actVal.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+      <div class="delta ${cls}">vs ${planVal.toLocaleString(undefined,{maximumFractionDigits:1})} (${d==='—'?'—':d+'%'})</div>
+    </div>`;
+  };
+  const simpleCard = (label, val) => `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${val.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+    </div>`;
+  $('l_cards').innerHTML = [
+    card('Present vs Scheduled', t.scheduled, t.present),
+    card('New Hires Arrived vs Requested', t.hiresReq, t.hiresArrived),
+    simpleCard('Total Callouts', t.callouts),
+    simpleCard('Total Scheduled Off', t.scheduledOff),
+    simpleCard('Total Terminations', t.terminations)
+  ].join('');
+}
+
+function renderWeeklySchedPresent7(){
+  const canvasEl = $('chartSchedPresentWeekly');
+  if(!canvasEl) return;
+  const records = filteredRecords7();
+  if(!records.length){
+    if(charts['chartSchedPresentWeekly']){ charts['chartSchedPresentWeekly'].destroy(); delete charts['chartSchedPresentWeekly']; }
+    return;
+  }
+  const rows = aggregateByWeek7(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartSchedPresentWeekly', labels, [
+    {label:'Scheduled', data: rows.map(r=>r.scheduled), backgroundColor:'#6b7280'},
+    {label:'Present', data: rows.map(r=>r.present), backgroundColor:'#32cd32'}
+  ]);
+}
+
+function renderWeeklyHiresTerm7(){
+  const canvasEl = $('chartHiresTermWeekly');
+  if(!canvasEl) return;
+  const records = filteredRecords7();
+  if(!records.length){
+    if(charts['chartHiresTermWeekly']){ charts['chartHiresTermWeekly'].destroy(); delete charts['chartHiresTermWeekly']; }
+    return;
+  }
+  const rows = aggregateByWeek7(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartHiresTermWeekly', labels, [
+    {label:'New Hires', data: rows.map(r=>r.hiresArrived), backgroundColor:'#32cd32'},
+    {label:'Terminations', data: rows.map(r=>r.terminations), backgroundColor:'#ff5757'}
+  ]);
+}
+
+function renderDeptVolume7(){
+  const canvasEl = $('chartDeptVolume');
+  if(!canvasEl) return;
+  const records = filteredRecords7();
+  if(!records.length){
+    if(charts['chartDeptVolume']){ charts['chartDeptVolume'].destroy(); delete charts['chartDeptVolume']; }
+    return;
+  }
+  const labels = DEPT_ORDER.map(k => DEPT_LABELS7[k]);
+  const values = DEPT_ORDER.map(k => sum(records, 'dept_'+k));
+  makeChart('chartDeptVolume', labels, [
+    {label:'Total', data: values, backgroundColor:'#4ecdc4'}
+  ]);
+}
+
+function render7(){
+  const records = filteredRecords7();
+  renderWeeklySchedPresent7();
+  renderWeeklyHiresTerm7();
+  renderDeptVolume7();
+  if(!records.length){
+    $('l_cards').innerHTML = '';
+    ['chartSchedPresent','chartHires','chartCalloutsTerm'].forEach(id=>{
+      if(charts[id]){ charts[id].destroy(); delete charts[id]; }
+    });
+    return;
+  }
+  const rows = aggregate7(records);
+  const labels = rows.map(r => r.key);
+
+  renderCards7(rows);
+
+  makeChart('chartSchedPresent', labels, [
+    {label:'Scheduled', data: rows.map(r=>r.scheduled), backgroundColor:'#6b7280'},
+    {label:'Present', data: rows.map(r=>r.present), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartHires', labels, [
+    {label:'Requested', data: rows.map(r=>r.hiresReq), backgroundColor:'#6b7280'},
+    {label:'Arrived', data: rows.map(r=>r.hiresArrived), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartCalloutsTerm', labels, [
+    {label:'Callouts', data: rows.map(r=>r.callouts), backgroundColor:'#ff9800'},
+    {label:'Scheduled Off', data: rows.map(r=>r.scheduledOff), backgroundColor:'#6b7280'},
+    {label:'Terminations', data: rows.map(r=>r.terminations), backgroundColor:'#ff5757'}
+  ]);
+}
+
+['l_weekFilter','l_shiftFilter'].forEach(id => $(id).addEventListener('change', render7));
+
+// ===== Invoice NEW table (Weekly Invoice Volume: Lifetime Brands) =====
+
+async function syncClientNames5(){
+  if(!cfg.clientsTableId5){
+    console.warn('Invoice: clientsTableId5 is empty — client names will show as raw linked-record IDs.');
+    showError('<strong>Invoice client names not loading:</strong> the "Clients Table ID (Invoice NEW, optional)" field in Settings is empty. Add 697a0d1ad3d812db44ebaa53, save, and re-sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.clientsTableId5, {sort:[], filter:{}});
+    if(!items.length){
+      showError(`<strong>Invoice client names:</strong> the Clients table (${cfg.clientsTableId5}) returned 0 records. Either the token doesn't have access to it, or this is the wrong table ID.`);
+    }
+    const map = {};
+    items.forEach(r => { map[r.id] = r.title; });
+    clientNames5 = map;
+    localStorage.setItem('invoice_client_names', JSON.stringify(map));
+  }catch(e){
+    console.error('Invoice client name sync failed:', e);
+    showError(`<strong>Invoice client name sync failed:</strong> ${e.message}`);
+  }
+}
+
+async function doSync5(){
+  if(!cfg.token || !cfg.accountId || !cfg.tableId5){
+    console.warn('Invoice: tableId5 not configured — skipping invoice volume sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.tableId5, {sort:[{field:FIELDS5.weDate, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords5 = items;
+    try{
+      localStorage.setItem('invoice_records', JSON.stringify(items));
+    }catch(quotaErr){
+      try{ localStorage.removeItem('invoice_records'); }catch(_){}
+      console.warn('Invoice dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync5 = new Date().toISOString();
+    localStorage.setItem('invoice_last_sync', lastSync5);
+    await syncClientNames5();
+    renderInvoiceVolumeLB();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>Invoice sync failed:</strong> ${e.message}${hint}`);
+  }
+}
+
+function clientLabel5(rec){
+  const v = getVal(rec, FIELDS5.client);
+  if(!v) return null;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map(item => {
+    if(item && typeof item === 'object'){
+      return item.title || clientNames5[item.id] || clientNames5[item.value] || item.id || item.value || '';
+    }
+    return clientNames5[item] || item;
+  }).filter(Boolean).join(', ');
+}
+
+function parseInvoiceRecords(){
+  if(!rawRecords5) return [];
+  return rawRecords5.map(r => {
+    const dObj = getVal(r, FIELDS5.weDate);
+    const dateStr = dObj && dObj.date ? dObj.date.slice(0,10) : null;
+    const wy = dateStr ? getISOWeekYear(new Date(dateStr+'T00:00:00')) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      year: wy ? wy.year : null,
+      week: wy ? wy.week : null,
+      client: clientLabel5(r),
+      totalHrs: num(r, FIELDS5.totalHrs),
+      totalAmt: num(r, FIELDS5.totalAmt)
+    };
+  }).filter(r => r.date);
+}
+
+function getInvoiceDefaultYear(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return new Date().getFullYear();
+  const curYear = new Date().getFullYear();
+  return years.includes(curYear) ? curYear : Math.max(...years);
+}
+
+function weeklySumsByClient(records, matchFn){
+  const byWeek = {};
+  records.forEach(r => {
+    if(!matchFn(r.client)) return;
+    if(!byWeek[r.week]) byWeek[r.week] = { amt: 0, hrs: 0 };
+    byWeek[r.week].amt += r.totalAmt || 0;
+    byWeek[r.week].hrs += r.totalHrs || 0;
+  });
+  return byWeek;
+}
+
+function renderInvoiceVolumeLB(){
+  const canvasEl = $('chartInvoiceVolumeLB');
+  if(!canvasEl) return;
+  const all = parseInvoiceRecords();
+  if(!all.length){
+    $('l_invoiceSub').textContent = 'No invoice data synced yet.';
+    $('l_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeLB']){ charts['chartInvoiceVolumeLB'].destroy(); delete charts['chartInvoiceVolumeLB']; }
+    return;
+  }
+  const isLB = name => /lifetime/i.test(name || '');
+  const year = getInvoiceDefaultYear(all);
+  const records = all.filter(r => r.year === year);
+  $('l_invoiceSub').textContent = `Year ${year} — matching client names containing "Lifetime"`;
+
+  const byWeek = weeklySumsByClient(records, isLB);
+  const weeks = Object.keys(byWeek).map(Number).sort((a,b)=>a-b);
+  if(!weeks.length){
+    $('l_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeLB']){ charts['chartInvoiceVolumeLB'].destroy(); delete charts['chartInvoiceVolumeLB']; }
+    return;
+  }
+  const labels = weeks.map(w => `W${String(w).padStart(2,'0')}`);
+  const amounts = weeks.map(w => byWeek[w].amt);
+  const totalAmt = amounts.reduce((a,b)=>a+b, 0);
+  const totalHrs = weeks.reduce((a,w)=>a+byWeek[w].hrs, 0);
+
+  $('l_invoiceCards').innerHTML = `
+    <div class="card">
+      <div class="label">Lifetime Brands Total Invoiced (${year})</div>
+      <div class="value">$${totalAmt.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+    </div>
+    <div class="card">
+      <div class="label">Lifetime Brands Total Hours (${year})</div>
+      <div class="value">${totalHrs.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+    </div>
+    <div class="card">
+      <div class="label">Weeks with Invoices</div>
+      <div class="value">${weeks.length}</div>
+    </div>
+  `;
+
+  makeChart('chartInvoiceVolumeLB', labels, [
+    {label:'Lifetime Brands Invoice $', data: amounts, backgroundColor:'#4ecdc4'}
+  ]);
+}
+
+// init
+if(cfg.token && cfg.accountId && cfg.tableId7){
+  if(rawRecords7 && lastSync7){
+    setStatus7(`Loaded cached data — last synced ${new Date(lastSync7).toLocaleString()}. Click Sync to refresh.`, '');
+    buildFilterOptions7();
+    render7();
+  } else {
+    setStatus7('Configured. Click Sync to pull data.', '');
+  }
+} else {
+  $('configPanel').classList.add('open');
+  setStatus7('Enter your SmartSuite credentials to get started.', 'error');
+}
+
+if(cfg.token && cfg.accountId && cfg.tableId5){
+  if(rawRecords5 && lastSync5){
+    renderInvoiceVolumeLB();
+    if(Object.keys(clientNames5).length === 0){
+      syncClientNames5().then(() => { renderInvoiceVolumeLB(); });
+    }
+  }
+} else {
+  console.warn('Invoice: tableId5 not configured — Weekly Invoice Volume box will stay empty until Settings are filled in and Sync is clicked.');
+}
+</script>
+</body>
+</html>

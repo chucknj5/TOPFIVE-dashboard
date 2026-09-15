@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SOJO Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#1a1a1a; --panel:#242424; --panel2:#2e2e2e; --border:#3d3d3d;
+    --text:#e8e8e8; --muted:#9a9a9a; --accent:#32cd32; --accent2:#6b7280;
+    --good:#32cd32; --bad:#ff5757; --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); padding:24px;
+  }
+  h1{font-size:20px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:13px; margin-bottom:20px;}
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px;
+  }
+  .field{display:flex; flex-direction:column; gap:4px;}
+  .field label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  select, input[type=date], input[type=password], input[type=text]{
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:7px 10px; font-size:13px; min-width:140px;
+  }
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  button.secondary{background:var(--panel2); border:1px solid var(--border); color:var(--text);}
+  button:disabled{opacity:.5; cursor:default;}
+  #status{font-size:12px; color:var(--muted); margin-left:auto;}
+  #status.error{color:var(--bad);}
+  #status.ok{color:var(--good);}
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:20px;}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px;}
+  .card .label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  .card .value{font-size:24px; font-weight:700; margin-top:4px;}
+  .card .delta{font-size:12px; margin-top:2px;}
+  .delta.good{color:var(--good);} .delta.bad{color:var(--bad);}
+  .charts{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+  .chart-col{display:flex; flex-direction:column; gap:16px;}
+  @media (max-width:900px){.charts{grid-template-columns:1fr;}}
+  .chart-box{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:16px;}
+  .chart-box h3{margin:0 0 12px; font-size:14px;}
+  canvas{max-height:280px;}
+  #configPanel{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px; display:none;
+  }
+  #configPanel.open{display:block;}
+  #errorBanner{
+    display:none; background:#2a1418; border:1px solid var(--bad); color:#ffb3b3;
+    border-radius:var(--radius); padding:14px; margin-bottom:16px; font-size:13px; line-height:1.5;
+  }
+  #errorBanner.show{display:block;}
+  .notes-table{width:100%; border-collapse:collapse; font-size:13px;}
+  .notes-table th,.notes-table td{border-bottom:1px solid var(--border); padding:8px 10px; text-align:left; vertical-align:top;}
+  .notes-table th{color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em;}
+</style>
+</head>
+<body>
+
+<h1>SOJO Dashboard</h1>
+<div class="sub">1st Requested vs On the Floor, New Hires, Forklift Drivers &amp; GL, Notes</div>
+
+<div id="errorBanner"></div>
+
+<div class="toolbar">
+  <div class="field">
+    <label>Week #</label>
+    <select id="s_weekFilter"><option value="">All weeks</option></select>
+  </div>
+  <div class="field">
+    <label>Site</label>
+    <select id="s_siteFilter"><option value="">All sites</option></select>
+  </div>
+  <div class="field">
+    <label>Shift</label>
+    <select id="s_shiftFilter"><option value="">All shifts</option></select>
+  </div>
+  <button id="syncBtn">⟳ Sync</button>
+  <button id="configBtn" class="secondary">⚙ Settings</button>
+  <span id="s_status">Not synced yet</span>
+</div>
+
+<div id="configPanel">
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    <div class="field">
+      <label>SmartSuite API Token</label>
+      <input type="password" id="apiToken" placeholder="Token ...">
+    </div>
+    <div class="field">
+      <label>Account ID</label>
+      <input type="text" id="accountId" placeholder="sz7b6s9h">
+    </div>
+    <div class="field">
+      <label>Table ID (SOJO)</label>
+      <input type="text" id="tableId3" placeholder="685d5c774b0a5e5de39f2103">
+    </div>
+    <div class="field">
+      <label>Sites Table ID (SOJO, optional)</label>
+      <input type="text" id="sitesTableId3" placeholder="67af57d4ced6c51e9b7cf271">
+    </div>
+    <div class="field">
+      <label>Table ID (SOJO Industries Invoice)</label>
+      <input type="text" id="tableId6" placeholder="66aa91cd84f5265618abba1f">
+    </div>
+    <button id="saveConfigBtn">Save</button>
+  </div>
+  <div class="sub" style="margin-top:8px;">Stored locally in this file's browser storage only. Never sent anywhere except SmartSuite's API.</div>
+</div>
+
+<div class="cards" id="s_cards"></div>
+
+<div class="charts">
+  <div class="chart-box"><h3>1st Requested vs On the Floor</h3><canvas id="chartReqFloor"></canvas></div>
+  <div class="chart-box"><h3>New Hires, Forklift Drivers &amp; GL</h3><canvas id="chartHiresForkliftGL"></canvas></div>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Notes</h3>
+  <table class="notes-table" id="s_notesTable">
+    <thead><tr><th>Date</th><th>Site</th><th>Shift</th><th>Notes</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>1st Requested vs On the Floor — by Week</h3>
+  <canvas id="chartReqFloorWeekly"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>New Hires, Forklift Drivers &amp; GL — by Week</h3>
+  <canvas id="chartHiresForkliftGLWeekly"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>New Hires, Terminations &amp; Quits — by Week</h3>
+  <canvas id="chartTermQuitWeekly3"></canvas>
+</div>
+
+<div class="chart-box" style="margin-top:16px;">
+  <h3>Weekly Invoice Volume — SOJO</h3>
+  <div class="sub" id="s_invoiceSub" style="margin-bottom:12px;"></div>
+  <div class="cards" id="s_invoiceCards" style="margin-bottom:12px;"></div>
+  <canvas id="chartInvoiceVolumeSojo"></canvas>
+</div>
+
+<script>
+const FIELDS3 = {
+  dueDate: 'due_date', dateRange: 's22156e2aa',
+  site: 's29aaef56a', shift: 's9b4a47ba9',
+  requested: 's8de8568e8', onFloor: 'spyrxbxt',
+  newHires: 'szfrrl89', forklift: 'sbe5034be3', gl: 'scw6rpgi',
+  termination: 'se030ebd74', quit: 'sdc4mwsn',
+  notes: 's5f003646b'
+};
+const SHIFT_LABELS3 = { 'SJTko': '1st Shift', '0KJRH': '2nd Shift', 'nzi9m': '3rd Shift' };
+
+const FIELDS6 = {
+  site: 'sb6a3142ca', weekEnding: 's5caca856c',
+  amount: 's0cae74822', week: 's46bc21b9e', year: 's6a95ab6d3'
+};
+const SOJO_LOCATION_LABELS = {
+  '1Gghb': 'Indy', '1LU9F': 'Redlands', 'ExjOF': 'Lake Elsinore', 'Uvjls': 'Temple',
+  'YCzTt': 'Denver', 'cNwFg': 'Buffalo', 'NBcsp': 'Modesto', 'xZgjz': 'Langhorne'
+};
+
+const DEFAULT_CFG = {
+  token: '1b1e64df43e8f01eb429de372a04fe738b13c1ef',
+  accountId: 'sz7b6s9h',
+  tableId3: '685d5c774b0a5e5de39f2103',
+  sitesTableId3: '67af57d4ced6c51e9b7cf271',
+  tableId6: '66aa91cd84f5265618abba1f'
+};
+let cfg = Object.assign({}, DEFAULT_CFG);
+{
+  const savedCfg = JSON.parse(localStorage.getItem('sojo_cfg') || '{}');
+  Object.keys(savedCfg).forEach(k => {
+    if(savedCfg[k]) cfg[k] = savedCfg[k];
+  });
+}
+localStorage.setItem('sojo_cfg', JSON.stringify(cfg));
+
+let siteNames3 = JSON.parse(localStorage.getItem('sojo_site_names') || '{}');
+let rawRecords3 = JSON.parse(localStorage.getItem('sojo_records') || 'null');
+let lastSync3 = localStorage.getItem('sojo_last_sync');
+let rawRecords6 = JSON.parse(localStorage.getItem('sojo_invoice_records') || 'null');
+let lastSync6 = localStorage.getItem('sojo_invoice_last_sync');
+
+const $ = id => document.getElementById(id);
+
+function fillConfigForm(){
+  $('apiToken').value = cfg.token || '';
+  $('accountId').value = cfg.accountId || '';
+  $('tableId3').value = cfg.tableId3 || '';
+  $('sitesTableId3').value = cfg.sitesTableId3 || '';
+  $('tableId6').value = cfg.tableId6 || '';
+}
+fillConfigForm();
+
+$('configBtn').onclick = () => $('configPanel').classList.toggle('open');
+$('saveConfigBtn').onclick = () => {
+  const entered = {
+    token: $('apiToken').value.trim(),
+    accountId: $('accountId').value.trim(),
+    tableId3: $('tableId3').value.trim(),
+    sitesTableId3: $('sitesTableId3').value.trim(),
+    tableId6: $('tableId6').value.trim()
+  };
+  cfg = Object.assign({}, DEFAULT_CFG);
+  Object.keys(entered).forEach(k => { if(entered[k]) cfg[k] = entered[k]; });
+  localStorage.setItem('sojo_cfg', JSON.stringify(cfg));
+  fillConfigForm();
+  $('configPanel').classList.remove('open');
+  setStatus3('Settings saved. Click Sync to pull data.', '');
+};
+
+function setStatus3(msg, kind){
+  const el = $('s_status');
+  el.textContent = msg;
+  el.className = kind || '';
+}
+function showError(html){
+  const el = $('errorBanner');
+  el.innerHTML = html;
+  el.classList.add('show');
+}
+function clearError(){ $('errorBanner').classList.remove('show'); }
+
+async function smartsuiteFetch(tableId, body){
+  let offset = 0, limit = 1000, all = [];
+  while(true){
+    const res = await fetch('/.netlify/functions/smartsuite-proxy', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({
+        tableId,
+        token: cfg.token,
+        accountId: cfg.accountId,
+        body: body || {sort:[], filter:{}, hydrated:true},
+        offset, limit
+      })
+    });
+    if(!res.ok){
+      const text = await res.text().catch(()=> '');
+      throw new Error(`HTTP ${res.status} ${res.statusText} — ${text.slice(0,200)}`);
+    }
+    const data = await res.json();
+    all = all.concat(data.items || []);
+    if(!data.items || data.items.length < limit) break;
+    offset += limit;
+  }
+  return all;
+}
+
+function getVal(rec, slug){
+  const v = rec[slug];
+  if(v === undefined || v === null) return null;
+  return v;
+}
+function num(rec, slug){
+  const v = getVal(rec, slug);
+  if(v === null) return null;
+  const n = parseFloat(v);
+  return isNaN(n) ? null : n;
+}
+function sum(arr, key){ return arr.reduce((a,r)=> a + (r[key]||0), 0); }
+
+function getISOWeekYear(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((date - firstThursday) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+  return { week, year: date.getUTCFullYear() };
+}
+
+function fillSelect(id, values, allLabel, sortFn){
+  const sel = $(id);
+  const current = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`;
+  const arr = [...values];
+  arr.sort(sortFn || undefined);
+  arr.forEach(v => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    sel.appendChild(o);
+  });
+  sel.value = current;
+}
+
+let charts = {};
+function makeChart(id, labels, datasets){
+  if(charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), {
+    type:'bar',
+    data:{ labels, datasets },
+    options:{
+      responsive:true,
+      plugins:{ legend:{ labels:{ color:'#e6edf3' } } },
+      scales:{
+        x:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } },
+        y:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } }
+      }
+    }
+  });
+}
+
+async function syncSiteNames3(){
+  if(!cfg.sitesTableId3){
+    console.warn('SOJO: sitesTableId3 is empty — site names will show as raw linked-record IDs.');
+    showError('<strong>SOJO site names not loading:</strong> the "Sites Table ID (SOJO, optional)" field in Settings is empty. Add 67af57d4ced6c51e9b7cf271, save, and re-sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.sitesTableId3, {sort:[], filter:{}});
+    if(!items.length){
+      showError(`<strong>SOJO site names:</strong> the Sites table (${cfg.sitesTableId3}) returned 0 records. Either the token doesn't have access to it, or this is the wrong table ID.`);
+    }
+    const map = {};
+    items.forEach(r => { map[r.id] = r.title; });
+    siteNames3 = map;
+    localStorage.setItem('sojo_site_names', JSON.stringify(map));
+  }catch(e){
+    console.error('SOJO site name sync failed:', e);
+    showError(`<strong>SOJO site name sync failed:</strong> ${e.message}`);
+  }
+}
+
+async function doSync3(){
+  clearError();
+  if(!cfg.token || !cfg.accountId || !cfg.tableId3){
+    $('configPanel').classList.add('open');
+    setStatus3('Enter your API token, Account ID, and Table ID first.', 'error');
+    return;
+  }
+  setStatus3('Syncing…', '');
+  try{
+    const items = await smartsuiteFetch(cfg.tableId3, {sort:[], filter:{}, hydrated:true});
+    rawRecords3 = items;
+    let cachedToDisk = true;
+    try{
+      localStorage.setItem('sojo_records', JSON.stringify(items));
+    }catch(quotaErr){
+      cachedToDisk = false;
+      try{ localStorage.removeItem('sojo_records'); }catch(_){}
+      console.warn('SOJO dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync3 = new Date().toISOString();
+    localStorage.setItem('sojo_last_sync', lastSync3);
+    await syncSiteNames3();
+    const cacheNote = cachedToDisk ? '' : ' (dataset too large to cache — re-sync if you reload the page)';
+    setStatus3(`Synced ${items.length} records, ${Object.keys(siteNames3).length} site names — ${new Date(lastSync3).toLocaleString()}${cacheNote}`, 'ok');
+    buildFilterOptions3();
+    render3();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>SOJO sync failed:</strong> ${e.message}${hint}`);
+    setStatus3('Sync failed', 'error');
+  }
+}
+async function doSync6(){
+  if(!cfg.token || !cfg.accountId || !cfg.tableId6){
+    console.warn('SOJO Invoice: tableId6 not configured — skipping invoice volume sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.tableId6, {sort:[{field:FIELDS6.weekEnding, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords6 = items;
+    try{
+      localStorage.setItem('sojo_invoice_records', JSON.stringify(items));
+    }catch(quotaErr){
+      try{ localStorage.removeItem('sojo_invoice_records'); }catch(_){}
+      console.warn('SOJO invoice dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync6 = new Date().toISOString();
+    localStorage.setItem('sojo_invoice_last_sync', lastSync6);
+    renderInvoiceVolumeSojo();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>SOJO invoice sync failed:</strong> ${e.message}${hint}`);
+  }
+}
+
+function sojoLocationLabel(rec){
+  const v = getVal(rec, FIELDS6.site);
+  if(v === null) return null;
+  if(typeof v === 'object' && v.value !== undefined) return v.label || SOJO_LOCATION_LABELS[v.value] || v.value;
+  return SOJO_LOCATION_LABELS[v] || v;
+}
+
+function parseSojoInvoiceRecords(){
+  if(!rawRecords6) return [];
+  return rawRecords6.map(r => {
+    const dObj = getVal(r, FIELDS6.weekEnding);
+    const dateStr = dObj && dObj.date ? dObj.date.slice(0,10) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      site: sojoLocationLabel(r),
+      week: num(r, FIELDS6.week),
+      year: num(r, FIELDS6.year),
+      amount: num(r, FIELDS6.amount)
+    };
+  }).filter(r => r.date);
+}
+
+function getSojoInvoiceDefaultYear(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return new Date().getFullYear();
+  const curYear = new Date().getFullYear();
+  return years.includes(curYear) ? curYear : Math.max(...years);
+}
+
+function renderInvoiceVolumeSojo(){
+  const canvasEl = $('chartInvoiceVolumeSojo');
+  if(!canvasEl) return;
+  const all = parseSojoInvoiceRecords();
+  if(!all.length){
+    $('s_invoiceSub').textContent = 'No invoice data synced yet.';
+    $('s_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeSojo']){ charts['chartInvoiceVolumeSojo'].destroy(); delete charts['chartInvoiceVolumeSojo']; }
+    return;
+  }
+  const year = getSojoInvoiceDefaultYear(all);
+  const records = all.filter(r => r.year === year);
+  $('s_invoiceSub').textContent = `Year ${year} — all SOJO locations`;
+
+  const byWeek = {};
+  records.forEach(r => {
+    if(!byWeek[r.week]) byWeek[r.week] = 0;
+    byWeek[r.week] += r.amount || 0;
+  });
+  const weeks = Object.keys(byWeek).map(Number).sort((a,b)=>a-b);
+  if(!weeks.length){
+    $('s_invoiceCards').innerHTML = '';
+    if(charts['chartInvoiceVolumeSojo']){ charts['chartInvoiceVolumeSojo'].destroy(); delete charts['chartInvoiceVolumeSojo']; }
+    return;
+  }
+  const labels = weeks.map(w => `W${String(w).padStart(2,'0')}`);
+  const amounts = weeks.map(w => byWeek[w]);
+  const totalAmt = amounts.reduce((a,b)=>a+b, 0);
+
+  $('s_invoiceCards').innerHTML = `
+    <div class="card">
+      <div class="label">SOJO Total Invoiced (${year})</div>
+      <div class="value">$${totalAmt.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+    </div>
+    <div class="card">
+      <div class="label">Weeks with Invoices</div>
+      <div class="value">${weeks.length}</div>
+    </div>
+  `;
+
+  makeChart('chartInvoiceVolumeSojo', labels, [
+    {label:'SOJO Invoice $', data: amounts, backgroundColor:'#4ecdc4'}
+  ]);
+}
+
+async function syncAll(){
+  $('syncBtn').disabled = true;
+  try{
+    await doSync3();
+    await doSync6();
+  }finally{
+    $('syncBtn').disabled = false;
+  }
+}
+$('syncBtn').onclick = syncAll;
+
+function siteLabel3(rec){
+  const v = getVal(rec, FIELDS3.site);
+  if(!v) return null;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map(item => {
+    if(item && typeof item === 'object'){
+      return item.title || siteNames3[item.id] || siteNames3[item.value] || item.id || item.value || '';
+    }
+    return siteNames3[item] || item;
+  }).filter(Boolean).join(', ');
+}
+function shiftLabel3(rec){
+  const v = getVal(rec, FIELDS3.shift);
+  if(v === null) return null;
+  if(typeof v === 'object' && v.value !== undefined) return v.label || SHIFT_LABELS3[v.value] || v.value;
+  return SHIFT_LABELS3[v] || v;
+}
+function getDate3(r){
+  const dd = getVal(r, FIELDS3.dueDate);
+  if(dd){
+    if(typeof dd === 'string') return dd.slice(0,10);
+    if(dd.date) return dd.date.slice(0,10);
+  }
+  const dr = getVal(r, FIELDS3.dateRange);
+  if(dr && dr.from_date && dr.from_date.date) return dr.from_date.date.slice(0,10);
+  return null;
+}
+
+function parseRecords3(){
+  if(!rawRecords3) return [];
+  return rawRecords3.map(r => {
+    const dateStr = getDate3(r);
+    const wy = dateStr ? getISOWeekYear(new Date(dateStr+'T00:00:00')) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      year: wy ? wy.year : null,
+      week: wy ? wy.week : null,
+      site: siteLabel3(r),
+      shift: shiftLabel3(r),
+      requested: num(r, FIELDS3.requested),
+      onFloor: num(r, FIELDS3.onFloor),
+      newHires: num(r, FIELDS3.newHires),
+      forklift: num(r, FIELDS3.forklift),
+      gl: num(r, FIELDS3.gl),
+      termination: num(r, FIELDS3.termination),
+      quit: num(r, FIELDS3.quit),
+      notes: getVal(r, FIELDS3.notes)
+    };
+  }).filter(r => r.date);
+}
+
+let filtersInitialized3 = false;
+
+function buildFilterOptions3(){
+  const records = parseRecords3();
+  const sites = new Set(), shifts = new Set(), weeks = new Set();
+  records.forEach(r => {
+    if(r.site) r.site.split(', ').forEach(s => sites.add(s));
+    if(r.shift) shifts.add(r.shift);
+    if(r.week !== null && r.week !== undefined) weeks.add(r.week);
+  });
+  fillSelect('s_siteFilter', sites, 'All sites');
+  fillSelect('s_shiftFilter', shifts, 'All shifts');
+  fillSelect('s_weekFilter', weeks, 'All weeks', (a,b)=>a-b);
+
+  if(!filtersInitialized3){
+    applyDefaultWeekFilter3(records);
+    filtersInitialized3 = true;
+  }
+}
+
+function applyDefaultWeekFilter3(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return;
+  const maxYear = Math.max(...years);
+  const { week: curWeek, year: curYear } = getISOWeekYear(new Date());
+
+  let targetYear, targetWeek;
+  const weeksThisYear = records.filter(r => r.year === curYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+  if(years.includes(curYear) && weeksThisYear.includes(curWeek)){
+    targetYear = curYear;
+    targetWeek = curWeek;
+  } else {
+    targetYear = maxYear;
+    const weeksInTargetYear = records.filter(r => r.year === targetYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+    targetWeek = weeksInTargetYear.length ? Math.max(...weeksInTargetYear) : null;
+  }
+  if(targetWeek === null) return;
+
+  $('s_weekFilter').value = String(targetWeek);
+}
+
+function filteredRecords3(){
+  const week = $('s_weekFilter').value, site = $('s_siteFilter').value, shift = $('s_shiftFilter').value;
+  return parseRecords3().filter(r => {
+    if(week && String(r.week) !== week) return false;
+    if(site && !(r.site||'').includes(site)) return false;
+    if(shift && r.shift !== shift) return false;
+    return true;
+  });
+}
+
+function aggregate3(records){
+  const groups = {};
+  records.forEach(r => {
+    if(!groups[r.date]) groups[r.date] = [];
+    groups[r.date].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      requested: sum(recs,'requested'), onFloor: sum(recs,'onFloor'),
+      newHires: sum(recs,'newHires'), forklift: sum(recs,'forklift'), gl: sum(recs,'gl')
+    };
+  });
+}
+
+function aggregateByWeek3(records){
+  const groups = {};
+  records.forEach(r => {
+    if(r.week === null || r.week === undefined) return;
+    const key = `${r.year||''}-W${String(r.week).padStart(2,'0')}`;
+    if(!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    return {
+      key,
+      requested: sum(recs,'requested'), onFloor: sum(recs,'onFloor'),
+      newHires: sum(recs,'newHires'), forklift: sum(recs,'forklift'), gl: sum(recs,'gl'),
+      termination: sum(recs,'termination'), quit: sum(recs,'quit')
+    };
+  });
+}
+
+function renderWeeklyReqFloor3(){
+  const canvasEl = $('chartReqFloorWeekly');
+  if(!canvasEl) return;
+  const records = filteredRecords3();
+  if(!records.length){
+    if(charts['chartReqFloorWeekly']){ charts['chartReqFloorWeekly'].destroy(); delete charts['chartReqFloorWeekly']; }
+    return;
+  }
+  const rows = aggregateByWeek3(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartReqFloorWeekly', labels, [
+    {label:'1st Requested', data: rows.map(r=>r.requested), backgroundColor:'#6b7280'},
+    {label:'On the Floor', data: rows.map(r=>r.onFloor), backgroundColor:'#32cd32'}
+  ]);
+}
+
+function renderWeeklyHiresForkliftGL3(){
+  const canvasEl = $('chartHiresForkliftGLWeekly');
+  if(!canvasEl) return;
+  const records = filteredRecords3();
+  if(!records.length){
+    if(charts['chartHiresForkliftGLWeekly']){ charts['chartHiresForkliftGLWeekly'].destroy(); delete charts['chartHiresForkliftGLWeekly']; }
+    return;
+  }
+  const rows = aggregateByWeek3(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartHiresForkliftGLWeekly', labels, [
+    {label:'New Hires', data: rows.map(r=>r.newHires), backgroundColor:'#32cd32'},
+    {label:'Forklift Drivers', data: rows.map(r=>r.forklift), backgroundColor:'#6b7280'},
+    {label:'GL', data: rows.map(r=>r.gl), backgroundColor:'#4ecdc4'}
+  ]);
+}
+
+function renderWeeklyTermQuit3(){
+  const canvasEl = $('chartTermQuitWeekly3');
+  if(!canvasEl) return;
+  const records = filteredRecords3();
+  if(!records.length){
+    if(charts['chartTermQuitWeekly3']){ charts['chartTermQuitWeekly3'].destroy(); delete charts['chartTermQuitWeekly3']; }
+    return;
+  }
+  const rows = aggregateByWeek3(records);
+  const labels = rows.map(r => r.key);
+  makeChart('chartTermQuitWeekly3', labels, [
+    {label:'New Hires', data: rows.map(r=>r.newHires), backgroundColor:'#32cd32'},
+    {label:'Termination', data: rows.map(r=>r.termination), backgroundColor:'#ff5757'},
+    {label:'Quit', data: rows.map(r=>r.quit), backgroundColor:'#883CD0'}
+  ]);
+}
+
+function renderCards3(rows){
+  const t = rows.reduce((a,r)=>({
+    requested: a.requested + r.requested, onFloor: a.onFloor + r.onFloor,
+    newHires: a.newHires + r.newHires, forklift: a.forklift + r.forklift, gl: a.gl + r.gl
+  }), {requested:0,onFloor:0,newHires:0,forklift:0,gl:0});
+
+  const pctDelta = (act, plan) => plan ? (((act-plan)/plan)*100).toFixed(1) : '—';
+  const card = (label, planVal, actVal) => {
+    const d = pctDelta(actVal, planVal);
+    const cls = (d==='—') ? '' : (parseFloat(d) >= 0 ? 'good' : 'bad');
+    return `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${actVal.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+      <div class="delta ${cls}">vs ${planVal.toLocaleString(undefined,{maximumFractionDigits:1})} (${d==='—'?'—':d+'%'})</div>
+    </div>`;
+  };
+  const simpleCard = (label, val) => `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${val.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+    </div>`;
+  $('s_cards').innerHTML = [
+    card('On the Floor vs Requested', t.requested, t.onFloor),
+    simpleCard('Total New Hires', t.newHires),
+    simpleCard('Forklift Drivers', t.forklift),
+    simpleCard('GL', t.gl)
+  ].join('');
+}
+
+function renderNotesGrid3(records){
+  const withNotes = records.filter(r => r.notes && String(r.notes).trim()).sort((a,b)=> b.date.localeCompare(a.date));
+  const tbody = $('s_notesTable').querySelector('tbody');
+  if(!withNotes.length){
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted); text-align:center; padding:20px;">No notes for this selection.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = withNotes.map(r => `<tr>
+    <td>${r.date}</td>
+    <td>${r.site||''}</td>
+    <td>${r.shift||''}</td>
+    <td>${String(r.notes).replace(/</g,'&lt;')}</td>
+  </tr>`).join('');
+}
+
+function render3(){
+  const records = filteredRecords3();
+  renderWeeklyReqFloor3();
+  renderWeeklyHiresForkliftGL3();
+  renderWeeklyTermQuit3();
+  if(!records.length){
+    $('s_cards').innerHTML = '';
+    ['chartReqFloor','chartHiresForkliftGL'].forEach(id=>{
+      if(charts[id]){ charts[id].destroy(); delete charts[id]; }
+    });
+    renderNotesGrid3([]);
+    return;
+  }
+  const rows = aggregate3(records);
+  const labels = rows.map(r => r.key);
+
+  renderCards3(rows);
+
+  makeChart('chartReqFloor', labels, [
+    {label:'1st Requested', data: rows.map(r=>r.requested), backgroundColor:'#6b7280'},
+    {label:'On the Floor', data: rows.map(r=>r.onFloor), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartHiresForkliftGL', labels, [
+    {label:'New Hires', data: rows.map(r=>r.newHires), backgroundColor:'#32cd32'},
+    {label:'Forklift Drivers', data: rows.map(r=>r.forklift), backgroundColor:'#6b7280'},
+    {label:'GL', data: rows.map(r=>r.gl), backgroundColor:'#4ecdc4'}
+  ]);
+
+  renderNotesGrid3(records);
+}
+
+['s_weekFilter','s_siteFilter','s_shiftFilter'].forEach(id => $(id).addEventListener('change', render3));
+
+// init
+if(cfg.token && cfg.accountId && cfg.tableId3){
+  if(rawRecords3 && lastSync3){
+    setStatus3(`Loaded cached data — last synced ${new Date(lastSync3).toLocaleString()}. Click Sync to refresh.`, '');
+    buildFilterOptions3();
+    render3();
+    if(Object.keys(siteNames3).length === 0){
+      syncSiteNames3().then(() => { buildFilterOptions3(); render3(); });
+    }
+  } else {
+    setStatus3('Configured. Click Sync to pull data.', '');
+  }
+} else {
+  $('configPanel').classList.add('open');
+  setStatus3('Enter your SmartSuite credentials to get started.', 'error');
+}
+
+if(cfg.token && cfg.accountId && cfg.tableId6){
+  if(rawRecords6 && lastSync6){
+    renderInvoiceVolumeSojo();
+  }
+} else {
+  console.warn('SOJO Invoice: tableId6 not configured — Weekly Invoice Volume box will stay empty until Settings are filled in and Sync is clicked.');
+}
+</script>
+</body>
+</html>

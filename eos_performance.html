@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>EoS Performance Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#1a1a1a; --panel:#242424; --panel2:#2e2e2e; --border:#3d3d3d;
+    --text:#e8e8e8; --muted:#9a9a9a; --accent:#32cd32; --accent2:#6b7280;
+    --good:#32cd32; --bad:#ff5757; --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); padding:24px;
+  }
+  h1{font-size:20px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:13px; margin-bottom:20px;}
+  .toolbar{
+    display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px;
+  }
+  .field{display:flex; flex-direction:column; gap:4px;}
+  .field label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  select, input[type=date], input[type=password], input[type=text]{
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:7px 10px; font-size:13px; min-width:140px;
+  }
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  button.secondary{background:var(--panel2); border:1px solid var(--border); color:var(--text);}
+  button:disabled{opacity:.5; cursor:default;}
+  .group-toggle{display:flex; gap:4px; background:var(--panel2); border-radius:6px; padding:3px;}
+  .group-toggle button{background:transparent; color:var(--muted); padding:6px 12px;}
+  .group-toggle button.active{background:var(--accent); color:#fff;}
+  #status{font-size:12px; color:var(--muted); margin-left:auto;}
+  #status.error{color:var(--bad);}
+  #status.ok{color:var(--good);}
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:20px;}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px;}
+  .card .label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  .card .value{font-size:24px; font-weight:700; margin-top:4px;}
+  .card .delta{font-size:12px; margin-top:2px;}
+  .delta.good{color:var(--good);} .delta.bad{color:var(--bad);}
+  .charts{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+  .chart-col{display:flex; flex-direction:column; gap:16px;}
+  @media (max-width:900px){.charts{grid-template-columns:1fr;}}
+  .chart-box{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:16px;}
+  .chart-box h3{margin:0 0 12px; font-size:14px;}
+  canvas{max-height:280px;}
+  #configPanel{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:16px; margin-bottom:20px; display:none;
+  }
+  #configPanel.open{display:block;}
+  #errorBanner{
+    display:none; background:#2a1418; border:1px solid var(--bad); color:#ffb3b3;
+    border-radius:var(--radius); padding:14px; margin-bottom:16px; font-size:13px; line-height:1.5;
+  }
+  #errorBanner.show{display:block;}
+</style>
+</head>
+<body>
+
+<h1>EoS Performance Dashboard</h1>
+<div class="sub">Planned vs Actual — PPH, Staffing, Volume — by Day / by Week</div>
+
+<div id="errorBanner"></div>
+
+<div class="toolbar">
+  <div class="field">
+    <label>Year</label>
+    <select id="yearFilter"><option value="">All years</option></select>
+  </div>
+  <div class="field">
+    <label>Week #</label>
+    <select id="weekFilter"><option value="">All weeks</option></select>
+  </div>
+  <div class="field">
+    <label>Site</label>
+    <select id="siteFilter"><option value="">All sites</option></select>
+  </div>
+  <div class="field">
+    <label>Department</label>
+    <select id="deptFilter"><option value="">All departments</option></select>
+  </div>
+  <div class="field">
+    <label>Shift</label>
+    <select id="shiftFilter"><option value="">All shifts</option></select>
+  </div>
+  <div class="field">
+    <label>Group by</label>
+    <div class="group-toggle">
+      <button id="byDayBtn" class="active">Day</button>
+      <button id="byWeekBtn">Week</button>
+    </div>
+  </div>
+  <button id="syncBtn">⟳ Sync</button>
+  <button id="configBtn" class="secondary">⚙ Settings</button>
+  <span id="status">Not synced yet</span>
+</div>
+
+<div id="configPanel">
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    <div class="field">
+      <label>SmartSuite API Token</label>
+      <input type="password" id="apiToken" placeholder="Token ...">
+    </div>
+    <div class="field">
+      <label>Account ID</label>
+      <input type="text" id="accountId" placeholder="sz7b6s9h">
+    </div>
+    <div class="field">
+      <label>Table ID (EoS)</label>
+      <input type="text" id="tableId" placeholder="6581ee1301a2c2a21aaf079b">
+    </div>
+    <div class="field">
+      <label>Sites Table ID (optional, for site names)</label>
+      <input type="text" id="sitesTableId" placeholder="6581f43c43df46072a8b4aee">
+    </div>
+    <button id="saveConfigBtn">Save</button>
+  </div>
+  <div class="sub" style="margin-top:8px;">Stored locally in this file's browser storage only. Never sent anywhere except SmartSuite's API.</div>
+</div>
+
+<div class="cards" id="cards"></div>
+
+<div class="charts">
+  <div class="chart-col">
+    <div class="chart-box"><h3>Planned PPH vs Actual PPH</h3><canvas id="chartPPH"></canvas></div>
+    <div class="chart-box"><h3>Volume — Planned vs Actual</h3><canvas id="chartVolume"></canvas></div>
+  </div>
+  <div class="chart-col">
+    <div class="chart-box"><h3>Staffing — Shift Full: Requested vs Actual</h3><canvas id="chartShiftFull"></canvas></div>
+    <div class="chart-box"><h3>Staffing — Start of Shift: Requested vs Actual</h3><canvas id="chartStartShift"></canvas></div>
+  </div>
+</div>
+
+<script>
+const FIELDS = {
+  site: 'sd81250f0d', dept: 's40cfd13c7', shift: 'sab66e2c02',
+  date: 'sf3aca5406', week: 's25591f774', year: 's5524fc9fc', day: 'sbe4274537',
+  plannedPPH: 's33974dfa6', actualPPH: 's3de5f7825',
+  shiftFullReq: 'sce0e96ea1', shiftFullAct: 'sa22fe0c65',
+  startReq: 's06d362c35', startAct: 's1faa34858',
+  plannedVol: 's15fa89dd6', actualVol: 's7e5a0529c',
+  plannedHrs: 'sba41cac69', actualHrs: 's8100fa62a'
+};
+
+const DEPT_LABELS = {
+  '1720c881-e163-4256-81ee-8b991423e497': 'Process (Night)',
+  'ta7UI': 'Transfer (Night)', 'GP37S': 'Sort (day)',
+  'B23kn': 'Roadies AM', 'FCT0X': 'Roadies Mid'
+};
+const SHIFT_LABELS = { 'CqX9z': 'PM', '0REMH': 'AM', 'hbcGu': 'MID' };
+
+const DEFAULT_CFG = {
+  token: '1b1e64df43e8f01eb429de372a04fe738b13c1ef',
+  accountId: 'sz7b6s9h',
+  tableId: '6581ee1301a2c2a21aaf079b',
+  sitesTableId: '6581f43c43df46072a8b4aee'
+};
+let cfg = Object.assign({}, DEFAULT_CFG);
+{
+  const savedCfg = JSON.parse(localStorage.getItem('eos_cfg') || '{}');
+  Object.keys(savedCfg).forEach(k => {
+    if(savedCfg[k]) cfg[k] = savedCfg[k];
+  });
+}
+localStorage.setItem('eos_cfg', JSON.stringify(cfg));
+let siteNames = JSON.parse(localStorage.getItem('eos_site_names') || '{}');
+let rawRecords = JSON.parse(localStorage.getItem('eos_records') || 'null');
+let lastSync = localStorage.getItem('eos_last_sync');
+
+const $ = id => document.getElementById(id);
+
+function fillConfigForm(){
+  $('apiToken').value = cfg.token || '';
+  $('accountId').value = cfg.accountId || '';
+  $('tableId').value = cfg.tableId || '';
+  $('sitesTableId').value = cfg.sitesTableId || '';
+}
+fillConfigForm();
+
+$('configBtn').onclick = () => $('configPanel').classList.toggle('open');
+$('saveConfigBtn').onclick = () => {
+  const entered = {
+    token: $('apiToken').value.trim(),
+    accountId: $('accountId').value.trim(),
+    tableId: $('tableId').value.trim(),
+    sitesTableId: $('sitesTableId').value.trim()
+  };
+  cfg = Object.assign({}, DEFAULT_CFG);
+  Object.keys(entered).forEach(k => { if(entered[k]) cfg[k] = entered[k]; });
+  localStorage.setItem('eos_cfg', JSON.stringify(cfg));
+  fillConfigForm();
+  $('configPanel').classList.remove('open');
+  setStatus('Settings saved. Click Sync to pull data.', '');
+};
+
+function setStatus(msg, kind){
+  const el = $('status');
+  el.textContent = msg;
+  el.className = kind || '';
+}
+function showError(html){
+  const el = $('errorBanner');
+  el.innerHTML = html;
+  el.classList.add('show');
+}
+function clearError(){ $('errorBanner').classList.remove('show'); }
+
+async function smartsuiteFetch(tableId, body){
+  let offset = 0, limit = 1000, all = [];
+  while(true){
+    const res = await fetch('/.netlify/functions/smartsuite-proxy', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({
+        tableId,
+        token: cfg.token,
+        accountId: cfg.accountId,
+        body: body || {sort:[], filter:{}, hydrated:true},
+        offset, limit
+      })
+    });
+    if(!res.ok){
+      const text = await res.text().catch(()=> '');
+      throw new Error(`HTTP ${res.status} ${res.statusText} — ${text.slice(0,200)}`);
+    }
+    const data = await res.json();
+    all = all.concat(data.items || []);
+    if(!data.items || data.items.length < limit) break;
+    offset += limit;
+  }
+  return all;
+}
+
+async function syncSiteNames(){
+  if(!cfg.sitesTableId){
+    console.warn('EoS: sitesTableId is empty — site names will show as raw linked-record IDs.');
+    showError('<strong>EoS site names not loading:</strong> the "Sites Table ID (optional, for site names)" field in Settings is empty. Add 6581f43c43df46072a8b4aee, save, and re-sync.');
+    return;
+  }
+  try{
+    const items = await smartsuiteFetch(cfg.sitesTableId, {sort:[], filter:{}});
+    if(!items.length){
+      showError(`<strong>EoS site names:</strong> the Sites table (${cfg.sitesTableId}) returned 0 records. Either the token doesn't have access to it, or this is the wrong table ID.`);
+    }
+    const map = {};
+    items.forEach(r => { map[r.id] = r.title; });
+    siteNames = map;
+    localStorage.setItem('eos_site_names', JSON.stringify(map));
+  }catch(e){
+    console.error('EoS site name sync failed:', e);
+    showError(`<strong>EoS site name sync failed:</strong> ${e.message}`);
+  }
+}
+
+async function doSync(){
+  clearError();
+  if(!cfg.token || !cfg.accountId || !cfg.tableId){
+    $('configPanel').classList.add('open');
+    setStatus('Enter your API token, Account ID, and Table ID first.', 'error');
+    return;
+  }
+  setStatus('Syncing…', '');
+  $('syncBtn').disabled = true;
+  try{
+    const items = await smartsuiteFetch(cfg.tableId, {sort:[{field:FIELDS.date, direction:'asc'}], filter:{}, hydrated:true});
+    rawRecords = items;
+    let cachedToDisk = true;
+    try{
+      localStorage.setItem('eos_records', JSON.stringify(items));
+    }catch(quotaErr){
+      cachedToDisk = false;
+      try{ localStorage.removeItem('eos_records'); }catch(_){}
+      console.warn('Dataset too large to cache locally; keeping in memory for this session only.', quotaErr);
+    }
+    lastSync = new Date().toISOString();
+    localStorage.setItem('eos_last_sync', lastSync);
+    await syncSiteNames();
+    const cacheNote = cachedToDisk ? '' : ' (dataset too large to cache — re-sync if you reload the page)';
+    setStatus(`Synced ${items.length} records, ${Object.keys(siteNames).length} site names — ${new Date(lastSync).toLocaleString()}${cacheNote}`, 'ok');
+    buildFilterOptions();
+    render();
+  }catch(e){
+    console.error(e);
+    let hint = '';
+    if(String(e.message).includes('Failed to fetch') || String(e).includes('TypeError')){
+      hint = `<br><br>This usually means the browser blocked the cross-origin request to SmartSuite (CORS), or there's no internet connection.`;
+    }
+    showError(`<strong>Sync failed:</strong> ${e.message}${hint}`);
+    setStatus('Sync failed', 'error');
+  }finally{
+    $('syncBtn').disabled = false;
+  }
+}
+$('syncBtn').onclick = doSync;
+
+function getVal(rec, slug){
+  const v = rec[slug];
+  if(v === undefined || v === null) return null;
+  return v;
+}
+function num(rec, slug){
+  const v = getVal(rec, slug);
+  if(v === null) return null;
+  const n = parseFloat(v);
+  return isNaN(n) ? null : n;
+}
+function selectLabel(rec, slug, labelMap){
+  const v = getVal(rec, slug);
+  if(v === null) return null;
+  if(typeof v === 'object' && v.value !== undefined){
+    return v.label || labelMap[v.value] || v.value;
+  }
+  if(Array.isArray(v)){
+    return v.map(x => (typeof x === 'object' ? (x.label||x.value) : (labelMap[x]||x))).join(', ');
+  }
+  return labelMap[v] || v;
+}
+function siteLabel(rec){
+  const v = getVal(rec, FIELDS.site);
+  if(!v) return null;
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map(item => {
+    if(item && typeof item === 'object'){
+      return item.title || siteNames[item.id] || siteNames[item.value] || item.id || item.value || '';
+    }
+    return siteNames[item] || item;
+  }).filter(Boolean).join(', ');
+}
+
+function parseRecords(){
+  if(!rawRecords) return [];
+  return rawRecords.map(r => {
+    const dateObj = getVal(r, FIELDS.date);
+    const dateStr = dateObj && dateObj.date ? dateObj.date.slice(0,10) : null;
+    return {
+      id: r.id,
+      date: dateStr,
+      week: num(r, FIELDS.week),
+      year: num(r, FIELDS.year),
+      day: getVal(r, FIELDS.day),
+      site: siteLabel(r),
+      dept: selectLabel(r, FIELDS.dept, DEPT_LABELS),
+      shift: selectLabel(r, FIELDS.shift, SHIFT_LABELS),
+      plannedPPH: num(r, FIELDS.plannedPPH),
+      actualPPH: num(r, FIELDS.actualPPH),
+      shiftFullReq: num(r, FIELDS.shiftFullReq),
+      shiftFullAct: num(r, FIELDS.shiftFullAct),
+      startReq: num(r, FIELDS.startReq),
+      startAct: num(r, FIELDS.startAct),
+      plannedVol: num(r, FIELDS.plannedVol),
+      actualVol: num(r, FIELDS.actualVol),
+      plannedHrs: num(r, FIELDS.plannedHrs),
+      actualHrs: num(r, FIELDS.actualHrs)
+    };
+  }).filter(r => r.date);
+}
+
+function buildFilterOptions(){
+  const records = parseRecords();
+  const sites = new Set(), depts = new Set(), shifts = new Set();
+  records.forEach(r => {
+    if(r.site) r.site.split(', ').forEach(s => sites.add(s));
+    if(r.dept) depts.add(r.dept);
+    if(r.shift) shifts.add(r.shift);
+  });
+  fillSelect('siteFilter', sites, 'All sites');
+  fillSelect('deptFilter', depts, 'All departments');
+  fillSelect('shiftFilter', shifts, 'All shifts');
+
+  const years = new Set(), weeks = new Set();
+  records.forEach(r => {
+    if(r.year !== null && r.year !== undefined) years.add(r.year);
+    if(r.week !== null && r.week !== undefined) weeks.add(r.week);
+  });
+  fillSelect('yearFilter', years, 'All years', (a,b)=>a-b);
+  fillSelect('weekFilter', weeks, 'All weeks', (a,b)=>a-b);
+
+  if(!filtersInitialized){
+    applyDefaultWeekFilter(records);
+    filtersInitialized = true;
+  }
+}
+
+let filtersInitialized = false;
+
+function getISOWeekYear(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((date - firstThursday) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+  return { week, year: date.getUTCFullYear() };
+}
+
+function applyDefaultWeekFilter(records){
+  const years = [...new Set(records.map(r => r.year).filter(v => v !== null && v !== undefined))];
+  if(!years.length) return;
+  const maxYear = Math.max(...years);
+  const { week: curWeek, year: curYear } = getISOWeekYear(new Date());
+
+  let targetYear, targetWeek;
+  const weeksThisYear = records.filter(r => r.year === curYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+  if(years.includes(curYear) && weeksThisYear.includes(curWeek)){
+    targetYear = curYear;
+    targetWeek = curWeek;
+  } else {
+    targetYear = maxYear;
+    const weeksInTargetYear = records.filter(r => r.year === targetYear).map(r => r.week).filter(v => v !== null && v !== undefined);
+    targetWeek = weeksInTargetYear.length ? Math.max(...weeksInTargetYear) : null;
+  }
+
+  $('yearFilter').value = String(targetYear);
+  if(targetWeek !== null) $('weekFilter').value = String(targetWeek);
+}
+function fillSelect(id, values, allLabel, sortFn){
+  const sel = $(id);
+  const current = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`;
+  const arr = [...values];
+  arr.sort(sortFn || undefined);
+  arr.forEach(v => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    sel.appendChild(o);
+  });
+  sel.value = current;
+}
+
+function filteredRecords(){
+  const year = $('yearFilter').value, week = $('weekFilter').value;
+  const site = $('siteFilter').value, dept = $('deptFilter').value, shift = $('shiftFilter').value;
+  return parseRecords().filter(r => {
+    if(year && String(r.year) !== year) return false;
+    if(week && String(r.week) !== week) return false;
+    if(site && !(r.site||'').includes(site)) return false;
+    if(dept && r.dept !== dept) return false;
+    if(shift && r.shift !== shift) return false;
+    return true;
+  });
+}
+
+function groupBy(records, mode){
+  const groups = {};
+  records.forEach(r => {
+    const key = mode === 'week' ? `${r.year||''}-W${String(r.week||'').padStart(2,'0')}` : r.date;
+    if(!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+  return groups;
+}
+
+function sum(arr, key){ return arr.reduce((a,r)=> a + (r[key]||0), 0); }
+
+function aggregate(groups){
+  const keys = Object.keys(groups).sort();
+  return keys.map(key => {
+    const recs = groups[key];
+    const plannedVol = sum(recs,'plannedVol'), actualVol = sum(recs,'actualVol');
+    const plannedHrs = sum(recs,'plannedHrs'), actualHrs = sum(recs,'actualHrs');
+    return {
+      key,
+      plannedVol, actualVol,
+      shiftFullReq: sum(recs,'shiftFullReq'), shiftFullAct: sum(recs,'shiftFullAct'),
+      startReq: sum(recs,'startReq'), startAct: sum(recs,'startAct'),
+      plannedPPH: plannedHrs ? plannedVol/plannedHrs : null,
+      actualPPH: actualHrs ? actualVol/actualHrs : null
+    };
+  });
+}
+
+let charts = {};
+function makeChart(id, labels, datasets){
+  if(charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), {
+    type:'bar',
+    data:{ labels, datasets },
+    options:{
+      responsive:true,
+      plugins:{ legend:{ labels:{ color:'#e6edf3' } } },
+      scales:{
+        x:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } },
+        y:{ ticks:{ color:'#8b98a5' }, grid:{ color:'#2a3441' } }
+      }
+    }
+  });
+}
+
+function renderCards(rows){
+  const t = rows.reduce((a,r)=>({
+    plannedVol: a.plannedVol + (r.plannedVol||0),
+    actualVol: a.actualVol + (r.actualVol||0),
+    shiftFullReq: a.shiftFullReq + (r.shiftFullReq||0),
+    shiftFullAct: a.shiftFullAct + (r.shiftFullAct||0),
+    startReq: a.startReq + (r.startReq||0),
+    startAct: a.startAct + (r.startAct||0)
+  }), {plannedVol:0,actualVol:0,shiftFullReq:0,shiftFullAct:0,startReq:0,startAct:0});
+
+  const pctDelta = (act, plan) => plan ? (((act-plan)/plan)*100).toFixed(1) : '—';
+  const card = (label, planVal, actVal, unit='') => {
+    const d = pctDelta(actVal, planVal);
+    const cls = (d==='—') ? '' : (parseFloat(d) >= 0 ? 'good' : 'bad');
+    return `<div class="card">
+      <div class="label">${label}</div>
+      <div class="value">${actVal.toLocaleString(undefined,{maximumFractionDigits:1})}${unit}</div>
+      <div class="delta ${cls}">vs plan ${planVal.toLocaleString(undefined,{maximumFractionDigits:1})}${unit} (${d==='—'?'—':d+'%'})</div>
+    </div>`;
+  };
+  $('cards').innerHTML = [
+    card('Volume (Actual)', t.plannedVol, t.actualVol),
+    card('Shift Full Staffing', t.shiftFullReq, t.shiftFullAct),
+    card('Start-of-Shift Staffing', t.startReq, t.startAct)
+  ].join('');
+}
+
+function render(){
+  const records = filteredRecords();
+  if(!records.length){
+    $('cards').innerHTML = '';
+    ['chartPPH','chartShiftFull','chartStartShift','chartVolume'].forEach(id=>{
+      if(charts[id]){ charts[id].destroy(); delete charts[id]; }
+    });
+    return;
+  }
+  const mode = $('byWeekBtn').classList.contains('active') ? 'week' : 'day';
+  const rows = aggregate(groupBy(records, mode));
+  const labels = rows.map(r => r.key);
+
+  renderCards(rows);
+
+  makeChart('chartPPH', labels, [
+    {label:'Planned PPH', data: rows.map(r=>r.plannedPPH), backgroundColor:'#6b7280'},
+    {label:'Actual PPH', data: rows.map(r=>r.actualPPH), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartShiftFull', labels, [
+    {label:'Requested', data: rows.map(r=>r.shiftFullReq), backgroundColor:'#6b7280'},
+    {label:'Actual', data: rows.map(r=>r.shiftFullAct), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartStartShift', labels, [
+    {label:'Requested', data: rows.map(r=>r.startReq), backgroundColor:'#6b7280'},
+    {label:'Actual', data: rows.map(r=>r.startAct), backgroundColor:'#32cd32'}
+  ]);
+  makeChart('chartVolume', labels, [
+    {label:'Planned Volume', data: rows.map(r=>r.plannedVol), backgroundColor:'#6b7280'},
+    {label:'Actual Volume', data: rows.map(r=>r.actualVol), backgroundColor:'#32cd32'}
+  ]);
+}
+
+$('byDayBtn').onclick = () => { $('byDayBtn').classList.add('active'); $('byWeekBtn').classList.remove('active'); render(); };
+$('byWeekBtn').onclick = () => { $('byWeekBtn').classList.add('active'); $('byDayBtn').classList.remove('active'); render(); };
+['yearFilter','weekFilter','siteFilter','deptFilter','shiftFilter'].forEach(id => $(id).addEventListener('change', render));
+
+// init
+if(cfg.token && cfg.accountId && cfg.tableId){
+  if(rawRecords && lastSync){
+    setStatus(`Loaded cached data — last synced ${new Date(lastSync).toLocaleString()}. Click Sync to refresh.`, '');
+    buildFilterOptions();
+    render();
+    if(Object.keys(siteNames).length === 0){
+      syncSiteNames().then(() => { buildFilterOptions(); render(); });
+    }
+  } else {
+    setStatus('Configured. Click Sync to pull data.', '');
+  }
+} else {
+  $('configPanel').classList.add('open');
+  setStatus('Enter your SmartSuite credentials to get started.', 'error');
+}
+</script>
+</body>
+</html>
