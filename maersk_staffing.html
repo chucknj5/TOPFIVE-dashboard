@@ -89,10 +89,6 @@
 <div id="configPanel">
   <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
     <div class="field">
-      <label>SmartSuite API Token</label>
-      <input type="password" id="apiToken" placeholder="Token ...">
-    </div>
-    <div class="field">
       <label>Account ID</label>
       <input type="text" id="accountId" placeholder="sz7b6s9h">
     </div>
@@ -114,7 +110,7 @@
     </div>
     <button id="saveConfigBtn">Save</button>
   </div>
-  <div class="sub" style="margin-top:8px;">Stored locally in this file's browser storage only. Never sent anywhere except SmartSuite's API.</div>
+  <div class="sub" style="margin-top:8px;">These table settings are saved in this browser. The SmartSuite key is stored in Netlify, not on this page.</div>
 </div>
 
 <div id="m_siteDebug" style="display:none; background:#1a2a1a; border:1px solid #3d5d3d; color:#c8e8c8; border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:12px; font-family:monospace; white-space:pre-wrap;"></div>
@@ -172,7 +168,6 @@ const FIELDS5 = {
 };
 
 const DEFAULT_CFG = {
-  token: '1b1e64df43e8f01eb429de372a04fe738b13c1ef',
   accountId: 'sz7b6s9h',
   tableId2: '69207a77f8dc1cc2d92673d4',
   sitesTableId2: '',
@@ -183,7 +178,7 @@ let cfg = Object.assign({}, DEFAULT_CFG);
 {
   const savedCfg = JSON.parse(localStorage.getItem('maersk_cfg') || '{}');
   Object.keys(savedCfg).forEach(k => {
-    if(savedCfg[k]) cfg[k] = savedCfg[k];
+    if(k !== 'token' && savedCfg[k]) cfg[k] = savedCfg[k]; // key now lives in Netlify only
   });
 }
 localStorage.setItem('maersk_cfg', JSON.stringify(cfg));
@@ -198,7 +193,6 @@ let lastSync5 = localStorage.getItem('invoice_last_sync');
 const $ = id => document.getElementById(id);
 
 function fillConfigForm(){
-  $('apiToken').value = cfg.token || '';
   $('accountId').value = cfg.accountId || '';
   $('tableId2').value = cfg.tableId2 || '';
   $('sitesTableId2').value = cfg.sitesTableId2 || '';
@@ -210,7 +204,6 @@ fillConfigForm();
 $('configBtn').onclick = () => $('configPanel').classList.toggle('open');
 $('saveConfigBtn').onclick = () => {
   const entered = {
-    token: $('apiToken').value.trim(),
     accountId: $('accountId').value.trim(),
     tableId2: $('tableId2').value.trim(),
     sitesTableId2: $('sitesTableId2').value.trim(),
@@ -245,7 +238,6 @@ async function smartsuiteFetch(tableId, body){
       headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({
         tableId,
-        token: cfg.token,
         accountId: cfg.accountId,
         body: body || {sort:[], filter:{}, hydrated:true},
         offset, limit
@@ -320,9 +312,9 @@ function makeChart(id, labels, datasets){
 
 async function doSync2(){
   clearError();
-  if(!cfg.token || !cfg.accountId || !cfg.tableId2){
+  if(!cfg.accountId || !cfg.tableId2){
     $('configPanel').classList.add('open');
-    setStatus2('Enter your API token, Account ID, and Table ID first.', 'error');
+    setStatus2('Enter your Account ID and Table ID first.', 'error');
     return;
   }
   setStatus2('Syncing…', '');
@@ -669,7 +661,7 @@ async function syncClientNames5(){
 }
 
 async function doSync5(){
-  if(!cfg.token || !cfg.accountId || !cfg.tableId5){
+  if(!cfg.accountId || !cfg.tableId5){
     console.warn('Invoice: tableId5 not configured — skipping invoice volume sync.');
     return;
   }
@@ -792,7 +784,7 @@ function renderInvoiceVolumeMaersk(){
 }
 
 // init
-if(cfg.token && cfg.accountId && cfg.tableId2){
+if(cfg.accountId && cfg.tableId2){
   if(rawRecords2 && lastSync2){
     setStatus2(`Loaded cached data — last synced ${new Date(lastSync2).toLocaleString()}. Click Sync to refresh.`, '');
     buildFilterOptions2();
@@ -806,7 +798,7 @@ if(cfg.token && cfg.accountId && cfg.tableId2){
   setStatus2('Enter your SmartSuite credentials to get started.', 'error');
 }
 
-if(cfg.token && cfg.accountId && cfg.tableId5){
+if(cfg.accountId && cfg.tableId5){
   if(rawRecords5 && lastSync5){
     renderInvoiceVolumeMaersk();
     if(Object.keys(clientNames5).length === 0){

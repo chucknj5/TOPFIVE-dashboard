@@ -92,10 +92,6 @@
 <div id="configPanel">
   <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
     <div class="field">
-      <label>SmartSuite API Token</label>
-      <input type="password" id="apiToken" placeholder="Token ...">
-    </div>
-    <div class="field">
       <label>Account ID</label>
       <input type="text" id="accountId" placeholder="sz7b6s9h">
     </div>
@@ -113,7 +109,7 @@
     </div>
     <button id="saveConfigBtn">Save</button>
   </div>
-  <div class="sub" style="margin-top:8px;">Stored locally in this file's browser storage only. Never sent anywhere except SmartSuite's API.</div>
+  <div class="sub" style="margin-top:8px;">These table settings are saved in this browser. The SmartSuite key is stored in Netlify, not on this page.</div>
 </div>
 
 <div class="cards" id="s_cards"></div>
@@ -174,7 +170,6 @@ const SOJO_LOCATION_LABELS = {
 };
 
 const DEFAULT_CFG = {
-  token: '1b1e64df43e8f01eb429de372a04fe738b13c1ef',
   accountId: 'sz7b6s9h',
   tableId3: '685d5c774b0a5e5de39f2103',
   sitesTableId3: '67af57d4ced6c51e9b7cf271',
@@ -184,7 +179,7 @@ let cfg = Object.assign({}, DEFAULT_CFG);
 {
   const savedCfg = JSON.parse(localStorage.getItem('sojo_cfg') || '{}');
   Object.keys(savedCfg).forEach(k => {
-    if(savedCfg[k]) cfg[k] = savedCfg[k];
+    if(k !== 'token' && savedCfg[k]) cfg[k] = savedCfg[k]; // key now lives in Netlify only
   });
 }
 localStorage.setItem('sojo_cfg', JSON.stringify(cfg));
@@ -198,7 +193,6 @@ let lastSync6 = localStorage.getItem('sojo_invoice_last_sync');
 const $ = id => document.getElementById(id);
 
 function fillConfigForm(){
-  $('apiToken').value = cfg.token || '';
   $('accountId').value = cfg.accountId || '';
   $('tableId3').value = cfg.tableId3 || '';
   $('sitesTableId3').value = cfg.sitesTableId3 || '';
@@ -209,7 +203,6 @@ fillConfigForm();
 $('configBtn').onclick = () => $('configPanel').classList.toggle('open');
 $('saveConfigBtn').onclick = () => {
   const entered = {
-    token: $('apiToken').value.trim(),
     accountId: $('accountId').value.trim(),
     tableId3: $('tableId3').value.trim(),
     sitesTableId3: $('sitesTableId3').value.trim(),
@@ -243,7 +236,6 @@ async function smartsuiteFetch(tableId, body){
       headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({
         tableId,
-        token: cfg.token,
         accountId: cfg.accountId,
         body: body || {sort:[], filter:{}, hydrated:true},
         offset, limit
@@ -337,9 +329,9 @@ async function syncSiteNames3(){
 
 async function doSync3(){
   clearError();
-  if(!cfg.token || !cfg.accountId || !cfg.tableId3){
+  if(!cfg.accountId || !cfg.tableId3){
     $('configPanel').classList.add('open');
-    setStatus3('Enter your API token, Account ID, and Table ID first.', 'error');
+    setStatus3('Enter your Account ID and Table ID first.', 'error');
     return;
   }
   setStatus3('Syncing…', '');
@@ -372,7 +364,7 @@ async function doSync3(){
   }
 }
 async function doSync6(){
-  if(!cfg.token || !cfg.accountId || !cfg.tableId6){
+  if(!cfg.accountId || !cfg.tableId6){
     console.warn('SOJO Invoice: tableId6 not configured — skipping invoice volume sync.');
     return;
   }
@@ -751,7 +743,7 @@ function render3(){
 ['s_weekFilter','s_siteFilter','s_shiftFilter'].forEach(id => $(id).addEventListener('change', render3));
 
 // init
-if(cfg.token && cfg.accountId && cfg.tableId3){
+if(cfg.accountId && cfg.tableId3){
   if(rawRecords3 && lastSync3){
     setStatus3(`Loaded cached data — last synced ${new Date(lastSync3).toLocaleString()}. Click Sync to refresh.`, '');
     buildFilterOptions3();
@@ -767,7 +759,7 @@ if(cfg.token && cfg.accountId && cfg.tableId3){
   setStatus3('Enter your SmartSuite credentials to get started.', 'error');
 }
 
-if(cfg.token && cfg.accountId && cfg.tableId6){
+if(cfg.accountId && cfg.tableId6){
   if(rawRecords6 && lastSync6){
     renderInvoiceVolumeSojo();
   }

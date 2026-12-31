@@ -262,9 +262,6 @@ tbody tr:hover{background:#fff9fb;}
     <button id="btnClearSaved" class="btn-refresh" title="Clear all loaded data and reset to embedded snapshot" style="font-size:.7rem;padding:4px 9px;">
       🗑 Reset
     </button>
-    <button id="btnProxySettings" class="btn-refresh" title="Set Cloudflare Worker proxy URL for hosted use" style="background:#1565c0;font-size:.7rem;padding:4px 9px;">
-      ⚙️ Proxy
-    </button>
     <select id="esrSiteFilter" title="Highlight specific site in export" style="padding:6px 8px;border:1px solid #ce93d8;border-radius:4px;font-size:.78rem;background:#f3e5f5;color:#4a148c;font-weight:600;cursor:pointer;">
       <option value="all">📄 Site: All (sorted)</option>
     </select>
@@ -272,28 +269,6 @@ tbody tr:hover{background:#fff9fb;}
       📊 Export Site Viewer
     </button>
     <span id="refreshStatus" class="refresh-status"></span>
-  </div>
-</div>
-
-<!-- PROXY SETTINGS MODAL -->
-<div id="proxyModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;align-items:center;justify-content:center;">
-  <div style="background:#fff;border-radius:12px;padding:28px;max-width:520px;width:90%;box-shadow:0 8px 40px rgba(0,0,0,.3);">
-    <h3 style="margin:0 0 8px;color:#1565c0;">⚙️ Cloudflare Worker Proxy URL</h3>
-    <p style="margin:0 0 16px;font-size:.85rem;color:#555;line-height:1.5;">
-      When the dashboard is hosted online it can't call SmartSuite directly (CORS).
-      Paste your Cloudflare Worker URL here — it acts as a secure middleman.
-      The URL is saved in your browser and used automatically every time you sync.
-    </p>
-    <label style="font-size:.82rem;font-weight:700;color:#333;display:block;margin-bottom:6px;">Worker URL</label>
-    <input id="proxyUrlInput" type="url" placeholder="https://lyneer-proxy.your-name.workers.dev"
-      style="width:100%;box-sizing:border-box;padding:10px 12px;border:2px solid #1565c0;border-radius:7px;font-size:.9rem;margin-bottom:6px;"/>
-    <div style="font-size:.75rem;color:#888;margin-bottom:18px;">
-      Leave blank to call SmartSuite directly (local/file use only)
-    </div>
-    <div style="display:flex;gap:10px;justify-content:flex-end;">
-      <button id="proxyModalCancel" style="padding:8px 18px;border:1px solid #ccc;border-radius:6px;background:#f5f5f5;cursor:pointer;font-size:.85rem;">Cancel</button>
-      <button id="proxyModalSave" style="padding:8px 22px;border:none;border-radius:6px;background:#1565c0;color:#fff;font-weight:700;cursor:pointer;font-size:.85rem;">Save &amp; Sync</button>
-    </div>
   </div>
 </div>
 
@@ -6127,12 +6102,7 @@ window.addEventListener('drop', (e)=>{
 });
 
 // ==== SmartSuite Connection ====
-const SS_API_KEY = '1b1e64df43e8f01eb429de372a04fe738b13c1ef';
-
-// Proxy URL for hosted use — stored in browser localStorage so you set it once
-// Configure via the ⚙️ Proxy button in the header
-let SS_PROXY_URL = localStorage.getItem('lyneer_proxy_url') || '';
-const SS_WORKSPACE = 'sz7b6s9h';
+// The SmartSuite key is stored in Netlify (SMARTSUITE_TOKEN), never in this page.
 const SS_TABLE = '6581ee1301a2c2a21aaf079b';
 const SS_LINKED_SITE_TABLE = '6581f43c43df46072a8b4aee';
 
@@ -6146,25 +6116,24 @@ const SS_DEPT_MAP = {
 
 let SS_SITE_LOOKUP = {};
 
-// Routes SmartSuite calls through the proxy when SS_PROXY_URL is set,
-// otherwise calls SmartSuite directly (local/file use)
+// All SmartSuite calls go through this site's own Netlify function
 async function ssFetch(path, bodyObj){
-  const body = bodyObj !== undefined ? bodyObj : {};
-  const proxyUrl = SS_PROXY_URL ? SS_PROXY_URL.replace(/\/$/, '') : '';
-  const useProxy = !!proxyUrl;
-  const url = useProxy ? proxyUrl + path : 'https://app.smartsuite.com' + path;
-  const resp = await fetch(url, {
+  const m = /\/applications\/([^/]+)\/records\/list\/\?(.*)$/.exec(path);
+  if(!m) throw new Error('Unexpected SmartSuite path');
+  const q = new URLSearchParams(m[2]);
+  const resp = await fetch('/.netlify/functions/smartsuite-proxy', {
     method: 'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'Authorization': 'Token ' + SS_API_KEY,
-      'ACCOUNT-ID':    SS_WORKSPACE,
-    },
-    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tableId: m[1],
+      offset: Number(q.get('offset') || 0),
+      limit: Number(q.get('limit') || 1000),
+      body: bodyObj !== undefined ? bodyObj : {},
+    }),
   });
   if(!resp.ok){
     const txt = await resp.text().catch(()=>'');
-    throw new Error((useProxy?'Proxy':'Direct') + ' ' + resp.status + (txt?' — '+txt.slice(0,200):''));
+    throw new Error('SmartSuite sync ' + resp.status + (txt?' — '+txt.slice(0,200):''));
   }
   return resp.json();
 }
@@ -6324,47 +6293,6 @@ async function ssFullSync(){
 }
 
 document.getElementById('btnSSSync').addEventListener('click', ssFullSyncBoth);
-
-// ── Proxy settings modal ──────────────────────────────────────────────
-(function(){
-  const modal  = document.getElementById('proxyModal');
-  const input  = document.getElementById('proxyUrlInput');
-  const btnOpen   = document.getElementById('btnProxySettings');
-  const btnSave   = document.getElementById('proxyModalSave');
-  const btnCancel = document.getElementById('proxyModalCancel');
-  if(!modal || !btnOpen) return;
-
-  // Show current value on open
-  btnOpen.addEventListener('click', () => {
-    input.value = SS_PROXY_URL || '';
-    modal.style.display = 'flex';
-    setTimeout(() => input.focus(), 50);
-  });
-
-  // Save and trigger sync
-  btnSave.addEventListener('click', () => {
-    const val = input.value.trim();
-    SS_PROXY_URL = val;
-    if(val) localStorage.setItem('lyneer_proxy_url', val);
-    else localStorage.removeItem('lyneer_proxy_url');
-    modal.style.display = 'none';
-    // Update button indicator
-    btnOpen.textContent = val ? '⚙️ Proxy ✓' : '⚙️ Proxy';
-    btnOpen.style.background = val ? '#2e7d32' : '#1565c0';
-    // Auto-sync with new URL
-    ssFullSyncBoth();
-  });
-
-  btnCancel.addEventListener('click', () => { modal.style.display = 'none'; });
-  modal.addEventListener('click', e => { if(e.target === modal) modal.style.display = 'none'; });
-  input.addEventListener('keydown', e => { if(e.key === 'Enter') btnSave.click(); if(e.key === 'Escape') btnCancel.click(); });
-
-  // On load — show green indicator if proxy is already set
-  if(SS_PROXY_URL){
-    btnOpen.textContent = '⚙️ Proxy ✓';
-    btnOpen.style.background = '#2e7d32';
-  }
-})();
 
 // Confirmation tab filters
 ['cfSite','cfConfirmed','cfComm'].forEach(id => {
@@ -10970,21 +10898,14 @@ async function ssFullSyncBoth(){
 
 // ── AUTO-SYNC ON PAGE LOAD ───────────────────────────────────────────
 (function(){
-  var hasKey = typeof SS_API_KEY === 'string' && SS_API_KEY.length > 10 && SS_API_KEY.indexOf('YOUR_KEY') === -1;
-  if(!hasKey) return;
-
-  // If opened as file:// and no proxy set, browsers block direct API calls
-  // Show a helpful message instead of silently failing
-  var isFile = window.location.protocol === 'file:';
-  var hasProxy = typeof SS_PROXY_URL === 'string' && SS_PROXY_URL.length > 5;
-
-  if(isFile && !hasProxy){
+  // Syncing needs the Netlify function, so it only works on the hosted site
+  if(window.location.protocol === 'file:'){
     var s = document.getElementById('refreshStatus');
     if(s){
       s.className = 'refresh-status err';
-      s.textContent = '\u26A0 Open in browser from a server, or set ⚙️ Proxy URL to enable auto-sync';
+      s.textContent = '\u26A0 Sync only works on the hosted site';
     }
-    // Still try — Chrome sometimes allows it for local file access
+    return;
   }
 
   var s2 = document.getElementById('refreshStatus');

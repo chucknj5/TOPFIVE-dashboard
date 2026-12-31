@@ -12,7 +12,7 @@ all sharing one proxy function for SmartSuite API calls.
 - `jd_dashboard.html`
 - `lifetime_brands_dashboard.html`
 - `netlify.toml` — tells Netlify where the serverless function lives
-- `netlify/functions/smartsuite-proxy.js` — one shared server-side proxy used by all six dashboards (server-to-server calls aren't subject to browser CORS restrictions)
+- `netlify/functions/smartsuite-proxy.mjs` — one shared server-side proxy used by all six dashboards (server-to-server calls aren't subject to browser CORS restrictions)
 
 ## Deploy via GitHub + Netlify
 
@@ -41,6 +41,8 @@ all sharing one proxy function for SmartSuite API calls.
 
 ## Notes
 - All six dashboards call the *same* `/.netlify/functions/smartsuite-proxy` — one Function serves every page on this site, so there's nothing extra to configure per-dashboard.
-- The SmartSuite API token is visible in each page's source. Fine for internal use, but don't make the site publicly discoverable if that token needs to stay private.
+- **Setup:** in Netlify > Project configuration > Environment variables, set `SMARTSUITE_TOKEN` (the SmartSuite key) and `SITE_PASSWORD` (the login password), then redeploy. Never put the key in these files.
+- The site asks for a password before any page loads (`netlify/edge-functions/site-password.js`). Any username works.
+- Only the SmartSuite tables listed in `smartsuite-proxy.mjs` can be read. Add a table ID there if a dashboard needs a new one.
 - These six HTML files are the **Netlify versions** (wired to the proxy) — they won't work if you just double-click them locally outside of a real Netlify deployment, since there's no Function to call. Keep your existing local copies (the ones that call `app.smartsuite.com` directly) for offline/local use.
 - Updating a dashboard later: edit the relevant `.html` file, `git add . && git commit -m "update" && git push` — Netlify auto-redeploys on every push.
